@@ -512,15 +512,17 @@ class DiagnosticInvoiceController extends Controller
      * approval notification -- reuses the same shared DiscountApprovedMail.
      * Diagnostic invoices can have a different manual discount + approver
      * per test line (unlike those single-line invoice types), so this is
-     * called once per discounted test row rather than once per invoice.
+     * called once per approver per invoice, listing all of that approver's
+     * discounted test rows in a single email.
      */
     private function sendDiscountApprovalEmail(
         $approverId,
         string $invoiceNo,
         string $patientName,
         float $discountAmount,
-        ?string $testName,
-        ?string $remarks
+        ?string $remarks,
+        array $details = [],
+        array $items = []
     ): void {
 
         try {
@@ -536,15 +538,15 @@ class DiagnosticInvoiceController extends Controller
                 return;
             }
 
-            $noteParts = array_filter([$testName, $remarks]);
-
             Mail::to($approver->email)->send(new DiscountApprovedMail(
                 $approver->name,
                 $invoiceNo,
                 $patientName,
                 $discountAmount,
-                $noteParts ? implode(' - ', $noteParts) : null,
-                optional(Auth::user())->name
+                $remarks ?: null,
+                optional(Auth::user())->name,
+                $details,
+                $items
             ));
 
         } catch (\Exception $e) {
@@ -1372,6 +1374,10 @@ class DiagnosticInvoiceController extends Controller
 
             DB::commit();
 
+            // One email per approver for the whole invoice, listing every
+            // discounted item that approver authorised.
+            $discountsByApprover = [];
+
             foreach ($tests as $row) {
 
                 $manualDiscount =
@@ -1396,15 +1402,34 @@ class DiagnosticInvoiceController extends Controller
                         ($itemDescriptionSub ? ' / ' . $itemDescriptionSub : '')
                     );
 
-                    $this->sendDiscountApprovalEmail(
-                        $row['discount_approved_by'],
-                        $invoice->invoice_no,
-                        $invoice->patient_name,
-                        $manualDiscount,
-                        $testLabel ?: null,
-                        $row['remarks'] ?? null
-                    );
+                    $percent = (float) ($row['additional_discount_percent'] ?? 0);
+                    $flat = (float) ($row['additional_discount_amount'] ?? 0);
+
+                    $discountsByApprover[$row['discount_approved_by']][] = [
+                        'item'     => $testLabel,
+                        'rate'     => 'Rs. ' . number_format((float) ($row['rate'] ?? 0), 2),
+                        'percent'  => $percent > 0
+                            ? rtrim(rtrim(number_format($percent, 2), '0'), '.') . '%'
+                            : '',
+                        'flat'     => $flat > 0 ? 'Rs. ' . number_format($flat, 2) : '',
+                        'discount' => 'Rs. ' . number_format($manualDiscount, 2),
+                        'amount'   => $manualDiscount,
+                        'remarks'  => (string) ($row['remarks'] ?? ''),
+                    ];
                 }
+            }
+
+            foreach ($discountsByApprover as $approverId => $items) {
+
+                $this->sendDiscountApprovalEmail(
+                    $approverId,
+                    $invoice->invoice_no,
+                    $invoice->patient_name,
+                    (float) array_sum(array_column($items, 'amount')),
+                    null,
+                    ['Date & Time' => now()->format('d-m-Y h:i A')],
+                    $items
+                );
             }
 
             $this->autoSendInvoiceWhatsapp(

@@ -16,7 +16,9 @@ class DiscountApprovedMail extends Mailable
         public string $patientName,
         public float $discountAmount,
         public ?string $remarks,
-        public ?string $givenByName = null
+        public ?string $givenByName = null,
+        public array $details = [],
+        public array $items = []
     ) {
     }
 
