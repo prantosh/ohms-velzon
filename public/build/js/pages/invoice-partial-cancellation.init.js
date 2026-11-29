@@ -121,7 +121,7 @@ function renderInvoice(invoice, details, permission) {
 
     if (canCancelNow && currentPartial && currentPartial.eligible) {
         renderPartial(invoice, currentPartial.lines);
-    } else if (canCancelNow && currentPartial && currentPartial.reason) {
+    } else if (!invoice.already_cancelled && currentPartial && currentPartial.reason) {
         notEligible.innerText = currentPartial.reason;
         notEligible.style.display = 'block';
     }
@@ -152,6 +152,7 @@ function renderInvoice(invoice, details, permission) {
     if (!permission) {
 
         document.getElementById('requestPermissionWrap').style.display = 'block';
+        renderReadonlyItems();
         return;
     }
 
@@ -219,6 +220,34 @@ function renderPartial(invoice, lines) {
     body.querySelectorAll('.partial-chk').forEach(c => c.addEventListener('change', updatePartialPreview));
 
     updatePartialPreview();
+}
+
+function renderReadonlyItems() {
+
+    const wrap = document.getElementById('readonlyItemsWrap');
+    const body = document.getElementById('readonlyItemsBody');
+    body.innerHTML = '';
+
+    if (!currentPartial || !currentPartial.eligible || !currentPartial.lines || !currentPartial.lines.length) {
+        wrap.style.display = 'none';
+        return;
+    }
+
+    currentPartial.lines.forEach(l => {
+        body.innerHTML += `
+        <tr>
+            <td>${escapeHtml(l.item_description)}</td>
+            <td class="text-end">${fmtMoney(l.rate)}</td>
+            <td class="text-end">${fmtMoney(l.discount)}</td>
+            <td class="text-end">${fmtMoney(l.amount)}</td>
+            <td>${l.can_cancel
+                ? '<span class="badge bg-success">Allowed to Cancel</span>'
+                : `<span class="badge bg-danger">Cannot Cancel (${escapeHtml(l.block_reason)})</span>`}
+            </td>
+        </tr>`;
+    });
+
+    wrap.style.display = 'block';
 }
 
 let currentPartialDue = 0;

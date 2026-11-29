@@ -160,6 +160,28 @@
                         Supervisor or Admin -- once granted, only you will be able to cancel it.
                     </div>
 
+                    <div id="readonlyItemsWrap" class="mb-3" style="display:none;">
+                        <h6 class="mb-1">Items on this invoice</h6>
+                        <p class="text-muted small mb-2">
+                            For reference only. Once permission is granted, you can cancel the items marked
+                            <span class="badge bg-success">Allowed to Cancel</span>.
+                        </p>
+                        <div class="table-responsive">
+                            <table class="table table-sm table-bordered align-middle mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>Item Description</th>
+                                        <th width="110" class="text-end">Rate (&#8377;)</th>
+                                        <th width="110" class="text-end">Discount (&#8377;)</th>
+                                        <th width="120" class="text-end">Amount (&#8377;)</th>
+                                        <th width="300">Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="readonlyItemsBody"></tbody>
+                            </table>
+                        </div>
+                    </div>
+
                     <div class="mb-3">
                         <label class="form-label">Reason for Cancellation <span class="text-danger">*</span></label>
                         <textarea id="request_reason-field" class="form-control" rows="3" placeholder="Why does this invoice need to be cancelled?" required></textarea>
