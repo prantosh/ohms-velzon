@@ -266,6 +266,21 @@
                         <div class="col-md-4 mb-3">
 
                             <label class="form-label">
+                                Issue Date
+                                <span class="text-danger">*</span>
+                            </label>
+
+                            <input type="text"
+                                   id="rental_issue_date-field"
+                                   class="form-control"
+                                   placeholder="dd-mm-yyyy"
+                                   required>
+
+                        </div>
+
+                        <div class="col-md-4 mb-3">
+
+                            <label class="form-label">
                                 Advance Amount
                                 <span class="text-danger">*</span>
                             </label>

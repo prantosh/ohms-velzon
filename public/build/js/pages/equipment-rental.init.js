@@ -519,6 +519,21 @@ document.getElementById('issueModal').addEventListener('show.bs.modal', function
     document.querySelector('#discount_approved_by-field').required = false;
     document.querySelector('#approved-by-required').style.display = 'none';
 
+    const issueDateField = document.querySelector('#rental_issue_date-field');
+    const t = new Date();
+    const todayStr = t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0');
+    if (issueDateField._flatpickr) {
+        issueDateField._flatpickr.destroy();
+    }
+    flatpickr(issueDateField, {
+        dateFormat: 'Y-m-d',
+        altInput: true,
+        altFormat: 'd-m-Y',
+        allowInput: true,
+        maxDate: 'today',
+        defaultDate: todayStr
+    });
+
     document.querySelector('#lowAdvanceReasonWrap').style.display = 'none';
     document.querySelector('#low_advance_reason-field').value = '';
     document.querySelector('#low_advance_reason-field').required = false;
@@ -563,6 +578,7 @@ document.getElementById('issueForm').addEventListener('submit', async function (
     formData.append('quantity', document.querySelector('#quantity-field').value);
     formData.append('advance_amount', document.querySelector('#advance_amount-field').value);
     formData.append('low_advance_reason', lowAdvanceReasonField.value);
+    formData.append('rental_issue_date', document.querySelector('#rental_issue_date-field').value);
     formData.append('payment_mode', document.querySelector('#payment_mode-field').value);
     formData.append('payment_reference', document.querySelector('#payment_reference-field').value);
     formData.append('patient_id', document.querySelector('#patient_id-field').value);

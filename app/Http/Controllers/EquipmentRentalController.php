@@ -147,7 +147,8 @@ class EquipmentRentalController extends Controller
             'discount_amount' => 'nullable|numeric|min:0',
             'discount_approved_by' => 'nullable|exists:users,id,authorised,YES',
             'discount_remarks' => 'nullable|string',
-            'low_advance_reason' => 'nullable|string'
+            'low_advance_reason' => 'nullable|string',
+            'rental_issue_date' => 'required|date|before_or_equal:today'
         ]);
 
         $discountAmount = (float) ($request->discount_amount ?? 0);
@@ -293,6 +294,7 @@ class EquipmentRentalController extends Controller
                 'item_code' => self::ITEM_CODES[$request->rental_type],
                 'item_description' => $category->category_name,
                 'equipment_category_id' => $category->id,
+                'rental_issue_date' => Carbon::parse($request->rental_issue_date)->toDateString(),
 
                 'quantity' => $request->quantity,
                 'rate' => $request->advance_amount / $request->quantity,
@@ -434,7 +436,8 @@ class EquipmentRentalController extends Controller
     {
         $days = max(
             1,
-            Carbon::parse($invoice->invoice_date)->diffInDays(Carbon::parse($returnDate))
+            Carbon::parse($detail->rental_issue_date ?? $invoice->invoice_date)
+                ->diffInDays(Carbon::parse($returnDate))
         );
 
         $ctrl = Ctrl::current();
