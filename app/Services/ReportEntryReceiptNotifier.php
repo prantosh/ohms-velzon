@@ -2,12 +2,10 @@
 
 namespace App\Services;
 
-use App\Mail\ReportEntryReceiptMail;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
 
 /**
  * Emails the logged-in employee a copy of the report content they just saved
@@ -104,21 +102,26 @@ class ReportEntryReceiptNotifier
                 $kind, $finding->getKey(), $action, $user->id, $at->toIso8601String(), $fields,
             ], JSON_UNESCAPED_UNICODE));
 
-            $to = $user->email;
-
-            app()->terminating(function () use ($to, $payload) {
-
-                try {
-                    // Operator only -- no CC.
-                    Mail::to($to)->send(new ReportEntryReceiptMail($payload));
-                } catch (\Throwable $e) {
-                    Log::error('Failed to send report entry receipt email: ' . $e->getMessage());
-                }
-            });
+            // Queued for the hourly digest (reports:send-receipt-digest) instead of
+            // one mail per confirm.
+            DB::table('report_entry_receipts')->insert([
+                'user_id' => $user->id,
+                'kind' => $kind,
+                'report_id' => $finding->getKey(),
+                'invoice_no' => $finding->invoice_no,
+                'patient' => $patient,
+                'items' => $items,
+                'action' => $action,
+                'fields' => json_encode($fields, JSON_UNESCAPED_UNICODE),
+                'hash' => $payload['hash'],
+                'entered_at' => $at,
+                'created_at' => $at,
+                'updated_at' => $at,
+            ]);
 
         } catch (\Throwable $e) {
 
-            Log::error('Failed to prepare report entry receipt email: ' . $e->getMessage());
+            Log::error('Failed to record report entry receipt: ' . $e->getMessage());
         }
     }
 }

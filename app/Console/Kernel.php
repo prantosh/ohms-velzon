@@ -55,6 +55,10 @@ class Kernel extends ConsoleKernel
         // whose invoice is now fully paid but whose release never ran in
         // the payment request itself (see ReportWhatsappDueGate::releaseAllPaid()).
         $schedule->command('reports:release-held-whatsapp')->everyFiveMinutes()->withoutOverlapping();
+
+        // One digest mail per employee per hour with all report entries they
+        // confirmed since the last send (see ReportEntryReceiptNotifier).
+        $schedule->command('reports:send-receipt-digest')->hourly()->withoutOverlapping();
     }
 
     /**
