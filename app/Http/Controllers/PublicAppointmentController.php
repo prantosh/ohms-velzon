@@ -29,7 +29,9 @@ class PublicAppointmentController extends Controller
     private const OTP_PURPOSE = 'appointment_booking';
     private const OTP_EXPIRY_MINUTES = 3;
     private const OTP_RESEND_COOLDOWN_SECONDS = 60;
-    private const OTP_MAX_PER_HOUR = 5;
+    private const OTP_MAX_PER_HOUR = 3;
+    private const OTP_MAX_PER_DAY = 6;
+    private const OTP_MAX_PER_IP_PER_HOUR = 10;
     private const OTP_MAX_ATTEMPTS = 5;
     private const VERIFICATION_WINDOW_MINUTES = 30;
 
@@ -142,17 +144,54 @@ class PublicAppointmentController extends Controller
                 ]);
             }
 
+            // An OTP already sent and still valid: do not send another message.
+            // The patient should use it (or retry once it expires).
+            $pending = PatientOtp::active($mobile, self::OTP_PURPOSE)
+                ->whereNull('verified_at')
+                ->latest('expires_at')
+                ->first();
+
+            if ($pending) {
+                $wait = max(1, now()->diffInSeconds($pending->expires_at, false));
+
+                return response()->json([
+                    'status' => false,
+                    'already_sent' => true,
+                    'retry_after' => $wait,
+                    'message' => 'An OTP was already sent to this number on WhatsApp. Please enter it, or request a new one after '
+                        . $pending->expires_at->format('h:i:s A') . '.',
+                ]);
+            }
+
             $sentThisHour = PatientOtp::where('mobile_no', $mobile)
                 ->where('purpose', self::OTP_PURPOSE)
                 ->where('created_at', '>', now()->subHour())
                 ->count();
 
-            if ($sentThisHour >= self::OTP_MAX_PER_HOUR) {
+            $sentToday = PatientOtp::where('mobile_no', $mobile)
+                ->where('purpose', self::OTP_PURPOSE)
+                ->where('created_at', '>', now()->subDay())
+                ->count();
+
+            if ($sentThisHour >= self::OTP_MAX_PER_HOUR || $sentToday >= self::OTP_MAX_PER_DAY) {
                 return response()->json([
                     'status' => false,
                     'message' => 'Too many OTP requests for this number. Please try again later.',
                 ]);
             }
+
+            // Per-IP cap across all numbers (stops one client cycling through numbers).
+            $ipKey = 'public-otp-ip:' . $request->ip();
+            Cache::add($ipKey, 0, now()->addHour());
+
+            if (Cache::get($ipKey, 0) >= self::OTP_MAX_PER_IP_PER_HOUR) {
+                return response()->json([
+                    'status' => false,
+                    'message' => 'Too many OTP requests from this device. Please try again later.',
+                ]);
+            }
+
+            Cache::increment($ipKey);
 
             // Invalidate earlier unverified OTPs so only the newest code works.
             PatientOtp::active($mobile, self::OTP_PURPOSE)
@@ -218,6 +257,7 @@ class PublicAppointmentController extends Controller
         return response()->json([
             'status' => true,
             'message' => 'OTP sent via WhatsApp.',
+            'retry_after' => self::OTP_EXPIRY_MINUTES * 60,
         ]);
     }
 

@@ -67,14 +67,22 @@ $(document).on('click', '#sendOtpBtn', function () {
         },
         success: function (response) {
 
-            if (!response.status) {
+            // Keep the button locked until the current OTP expires (server tells us when).
+            let remaining = parseInt(response.retry_after, 10) || 60;
+
+            let alreadySent = !response.status && response.already_sent;
+
+            if (alreadySent) {
+                // OTP already delivered earlier: show the entry boxes, lock resend.
+                $('#otpEntryRow').show();
+                $('#patient_mobile_no').prop('readonly', true);
+                Swal.fire({ icon: 'info', title: 'OTP already sent', text: response.message });
+            } else if (!response.status) {
                 btn.prop('disabled', false).text('Send OTP via WhatsApp');
                 Swal.fire({ icon: 'error', title: 'Could not send OTP', text: response.message });
                 return;
             }
 
-            // Keep the button locked for the server's 60s cooldown.
-            let remaining = 60;
             btn.prop('disabled', true).text('Resend in ' + remaining + 's');
             let timer = setInterval(function () {
                 remaining--;
@@ -85,6 +93,10 @@ $(document).on('click', '#sendOtpBtn', function () {
                     btn.text('Resend in ' + remaining + 's');
                 }
             }, 1000);
+
+            if (alreadySent) {
+                return;
+            }
 
             $('#otpEntryRow').show();
             $('#patient_mobile_no').prop('readonly', true);
