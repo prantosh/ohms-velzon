@@ -152,6 +152,13 @@
                 </div>
                 <small class="text-muted">Total Cash In Hand</small>
             </div>
+
+            <div class="ms-4 text-end">
+                <div class="fw-bold text-info">
+                    ₹ {{ number_format($allEmployeesSummary['non_cash_collection'], 0) }}
+                </div>
+                <small class="text-muted">Total Non-Cash Collection</small>
+            </div>
         </div>
 
         <div class="card-body">
@@ -188,6 +195,13 @@
                     ₹ {{ number_format($userSummary['cash_in_hand'], 0) }}
                 </div>
                 <small class="text-muted">{{ $userSummary['cash_in_hand'] < 0 ? 'Cash Deficit (pending Admin adjustment)' : 'Cash In Hand' }}</small>
+            </div>
+
+            <div class="ms-4 text-end">
+                <div class="fw-bold text-info">
+                    ₹ {{ number_format($userSummary['non_cash_collection'], 0) }}
+                </div>
+                <small class="text-muted">Non-Cash Collection</small>
             </div>
         </div>
 
@@ -234,6 +248,13 @@
                 ₹ {{ number_format($cashInHand, 0) }}
             </div>
             <small class="text-muted">{{ $cashInHand < 0 ? 'Cash Deficit (pending Admin adjustment)' : 'Cash In Hand' }}</small>
+        </div>
+
+        <div class="ms-4 text-end">
+            <div class="fw-bold text-info">
+                ₹ {{ number_format($nonCashCollection, 0) }}
+            </div>
+            <small class="text-muted">Non-Cash Collection</small>
         </div>
     </div>
 

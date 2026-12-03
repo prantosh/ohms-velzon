@@ -23,6 +23,27 @@ class MonthlyReconciliationReportController extends Controller
 
     private const UNCATEGORIZED = 'Uncategorized';
 
+    // Same rule as DayWiseGroupSummaryReportController / CashLedgerService: from
+    // this date, doctor-visit invoices of a Dental/Eye doctor are reported under
+    // that category (DEN001 / EYE001), not generic Doctor Visit (DOC001). The
+    // cut-off is a 1st of a month, so it can be checked per report month.
+    private const DOCTOR_VISIT_SPECIALISATION_GROUPING_FROM = '2026-11-01';
+
+    private const DOCTOR_VISIT_ITEM_CODE_BY_SPECIALISATION = [
+        4 => 'DEN001',  // DENTAL
+        15 => 'EYE001', // EYE
+        16 => 'EYE001', // OPTOMETRY -- reported with Eye
+    ];
+
+    private function doctorVisitItemCode(int $month, int $year, $specialisationCode): string
+    {
+        if (Carbon::create($year, $month, 1)->toDateString() < self::DOCTOR_VISIT_SPECIALISATION_GROUPING_FROM) {
+            return 'DOC001';
+        }
+
+        return self::DOCTOR_VISIT_ITEM_CODE_BY_SPECIALISATION[(int) $specialisationCode] ?? 'DOC001';
+    }
+
     /*
     |--------------------------------------------------------------------------
     | VIEW
@@ -154,6 +175,7 @@ class MonthlyReconciliationReportController extends Controller
     {
         $transactions = DB::table('daily_transactions as dt')
             ->leftJoin('invoices as inv', 'inv.invoice_no', '=', 'dt.invoice_reference')
+            ->leftJoin('doctors as doc', 'doc.id', '=', 'inv.doctor_id')
             ->whereIn('dt.transaction_type', ['RECEIVED', 'REFUND'])
             ->where('dt.status', '!=', 'CANCELLED')
             ->whereYear('dt.transaction_date', $year)
@@ -164,6 +186,7 @@ class MonthlyReconciliationReportController extends Controller
                 'dt.received_amount',
                 'dt.refund_amount',
                 'inv.invoice_type',
+                'doc.specialisation_code as doctor_specialisation_code',
                 DB::raw('COALESCE(inv.invoice_no, dt.invoice_reference) as invoice_no')
             )
             ->get();
@@ -179,7 +202,7 @@ class MonthlyReconciliationReportController extends Controller
 
         foreach ($transactions as $t) {
             $weights = $t->invoice_type === 'DOCTOR_VISIT'
-                ? ['DOC001' => 1.0]
+                ? [$this->doctorVisitItemCode($month, $year, $t->doctor_specialisation_code) => 1.0]
                 : ($weightMaps[$t->invoice_no] ?? [self::UNCATEGORIZED => 1.0]);
 
             $isCash = $t->payment_mode === 'Cash';
@@ -244,22 +267,26 @@ class MonthlyReconciliationReportController extends Controller
         $settlementRows = DB::table('doctor_settlement_items as dsi')
             ->join('doctor_settlements as ds', 'ds.id', '=', 'dsi.settlement_id')
             ->leftJoin('invoices as inv', 'inv.id', '=', 'dsi.invoice_id')
+            ->leftJoin('doctors as doc', 'doc.id', '=', 'inv.doctor_id')
             ->where('ds.status', 'COMPLETED')
             ->whereYear('ds.settlement_date', $year)
             ->whereMonth('ds.settlement_date', $month)
             ->select(
                 'dsi.item_code',
                 'dsi.invoice_type',
+                'doc.specialisation_code as doctor_specialisation_code',
                 DB::raw("COALESCE(inv.payment_mode, 'Cash') as source_payment_mode"),
                 DB::raw('SUM(dsi.settlement_amount) as total')
             )
-            ->groupBy('dsi.item_code', 'dsi.invoice_type', 'source_payment_mode')
+            ->groupBy('dsi.item_code', 'dsi.invoice_type', 'doc.specialisation_code', 'source_payment_mode')
             ->get();
 
         foreach ($settlementRows as $s) {
             // DOCTOR_VISIT settlement items are stored with an empty item_code
             // (no line-item exists for a consultation) -- attribute to DOC001 explicitly.
-            $itemCode = $s->invoice_type === 'DOCTOR_VISIT' ? 'DOC001' : $s->item_code;
+            $itemCode = $s->invoice_type === 'DOCTOR_VISIT'
+                ? $this->doctorVisitItemCode($month, $year, $s->doctor_specialisation_code)
+                : $s->item_code;
             $categoryName = $itemCodeToName[$itemCode] ?? self::UNCATEGORIZED;
             $amount = (float) $s->total;
 

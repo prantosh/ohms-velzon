@@ -286,6 +286,7 @@ class HomeController extends Controller
                     'user_name' => $name,
                     'tiles' => $this->buildInvoiceSummaryTiles($userId, $today),
                     'cash_in_hand' => DB::table('users')->where('id', $userId)->value('cash_in_hand') ?? 0,
+                    'non_cash_collection' => $this->nonCashCollectionForUser((int) $userId, $today),
                     'doctor_payable_pending' => app(\App\Http\Controllers\DoctorPayableByUserController::class)->pendingBalanceForUser($userId),
                 ];
             })->values();
@@ -303,6 +304,7 @@ class HomeController extends Controller
                 $allEmployeesSummary = [
                     'tiles' => $combinedTiles,
                     'cash_in_hand' => $allUserInvoiceSummaries->sum('cash_in_hand'),
+                    'non_cash_collection' => $allUserInvoiceSummaries->sum('non_cash_collection'),
                     'doctor_payable_pending' => $allUserInvoiceSummaries->sum('doctor_payable_pending'),
                     'employee_count' => $allUserInvoiceSummaries->count(),
                 ];
@@ -452,6 +454,7 @@ class HomeController extends Controller
         app(\App\Services\CashInHandService::class)->ensureFreshForToday(Auth::id());
 
         $cashInHand = DB::table('users')->where('id', Auth::id())->value('cash_in_hand') ?? 0;
+        $nonCashCollection = $this->nonCashCollectionForUser((int) Auth::id(), $today);
 
         $doctorPayablePending = $isAdmin
             ? 0
@@ -475,6 +478,7 @@ class HomeController extends Controller
                 'allUserInvoiceSummaries',
                 'allEmployeesSummary',
                 'cashInHand',
+                'nonCashCollection',
                 'doctorPayablePending',
                 'todayCollection',
                 'pendingDue',
@@ -512,6 +516,29 @@ class HomeController extends Controller
     | with). Shared by both the non-Admin "By Me" card and each per-user card
     | Admin sees instead -- see root()'s TODAY INVOICES "BY ME" block.
     */
+
+    /**
+     * Today's non-cash collection (UPI/Card/etc.) for one user: RECEIVED rows
+     * on non-cancelled invoices whose payment_mode isn't Cash -- the mirror of
+     * what CashInHandService counts as cash.
+     */
+    private function nonCashCollectionForUser(int $userId, Carbon $today): float
+    {
+        return (float) DB::table('daily_transactions as dt')
+            ->join('invoices as inv', 'inv.invoice_no', '=', 'dt.invoice_reference')
+            ->where('dt.transaction_type', 'RECEIVED')
+            ->where('dt.status', '!=', 'CANCELLED')
+            ->whereDate('dt.transaction_date', $today)
+            ->where('dt.created_by', $userId)
+            ->where(function ($q) {
+                $q->whereNull('dt.payment_mode')->orWhere('dt.payment_mode', '!=', 'Cash');
+            })
+            ->where(function ($q) {
+                $q->whereNull('inv.cancelled')
+                    ->orWhere('inv.cancelled', '!=', 'Y');
+            })
+            ->sum('dt.received_amount');
+    }
 
     private function buildInvoiceSummaryTiles(int $userId, Carbon $today): array
     {
