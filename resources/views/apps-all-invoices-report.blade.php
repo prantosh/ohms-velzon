@@ -43,7 +43,7 @@
                 <div class="row align-items-end">
 
                     <div class="col-md-2 mb-3">
-                        <label class="form-label">Invoice Date <span class="text-danger">*</span></label>
+                        <label class="form-label">Invoice Date / Pending Payment Date <span class="text-danger">*</span></label>
                         <input type="text" id="invoice_date-field" class="form-control flatpickr" required>
                     </div>
 

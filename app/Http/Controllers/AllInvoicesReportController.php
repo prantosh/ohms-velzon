@@ -262,7 +262,31 @@ class AllInvoicesReportController extends Controller
     {
         $tab = $tabOverride ?? $request->tab;
 
-        $query = DB::table('invoices')->whereDate('invoice_date', $request->date);
+        // Date matches EITHER the invoice's own date OR a payment collected
+        // on that date (daily_transactions, e.g. a pending/due payment on an
+        // older invoice). With a User selected: invoices that user created
+        // on the date, plus invoices on which that user collected a payment
+        // on the date.
+        $date = $request->date;
+        $userId = ($request->filled('user_id') && $request->user_id !== 'ALL') ? $request->user_id : null;
+
+        $query = DB::table('invoices')->where(function ($q) use ($date, $userId) {
+            $q->where(function ($q2) use ($date, $userId) {
+                $q2->whereDate('invoices.invoice_date', $date);
+                if ($userId) {
+                    $q2->where('invoices.created_by', $userId);
+                }
+            })->orWhereIn('invoices.invoice_no', function ($sub) use ($date, $userId) {
+                $sub->select('invoice_reference')
+                    ->from('daily_transactions')
+                    ->where('transaction_type', 'RECEIVED')
+                    ->where('status', 'ACTIVE')
+                    ->whereDate('transaction_date', $date);
+                if ($userId) {
+                    $sub->where('created_by', $userId);
+                }
+            });
+        });
 
         if ($tab === 'pending') {
 
@@ -286,10 +310,6 @@ class AllInvoicesReportController extends Controller
                     ->orWhere('patient_name', 'like', "%{$search}%")
                     ->orWhere('patient_mobile_no', 'like', "%{$search}%");
             });
-        }
-
-        if ($request->filled('user_id') && $request->user_id !== 'ALL') {
-            $query->where('created_by', $request->user_id);
         }
 
         if ($request->filled('invoice_type') && $request->invoice_type !== 'ALL') {
