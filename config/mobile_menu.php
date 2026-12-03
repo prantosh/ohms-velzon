@@ -13,6 +13,9 @@
 | page:  the role-page-access key (same one the sidebar checks). Kept so
 |        the menu can be opened to other roles later by removing the
 |        Admin check in layouts/mobile-menu + layouts/topbar.
+| supervisor: true to also show the item to Supervisors (who see ONLY
+|        items carrying this flag; Admin sees everything). The page's own
+|        controller still enforces its access guard.
 | admin_only: true for pages that are hard-wired to Admin (not in the
 |        role-page-access list), e.g. Report Print With Due Log.
 |
@@ -24,7 +27,7 @@ return [
     [
         'section' => 'Approvals & Corrections',
         'items' => [
-            ['label' => 'Cancellation Permission', 'icon' => 'ri-shield-check-line', 'route' => 'cancellation-permission.index', 'page' => 'cancellation-permission'],
+            ['label' => 'Cancellation Permission', 'icon' => 'ri-shield-check-line', 'route' => 'cancellation-permission.index', 'page' => 'cancellation-permission', 'supervisor' => true],
             ['label' => 'Patient Detail Correction', 'icon' => 'ri-user-settings-line', 'route' => 'patient-detail-correction.index', 'page' => 'patient-detail-correction'],
             ['label' => 'Report Print With Due Log', 'icon' => 'ri-printer-line', 'route' => 'report-print-due-log.index', 'admin_only' => true],
             ['label' => 'Invoice Doctor Correction', 'icon' => 'ri-stethoscope-line', 'route' => 'invoice-doctor-correction.index', 'admin_only' => true],

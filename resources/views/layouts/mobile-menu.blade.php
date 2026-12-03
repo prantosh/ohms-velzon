@@ -5,13 +5,17 @@
 --}}
 @php
     $isAdmin = optional(Auth::user())->role === 'Admin';
+    $isSupervisor = optional(Auth::user())->role === 'Supervisor';
     $currentRoute = request()->route()?->getName();
 
     $mobileSections = collect(config('mobile_menu', []))
-        ->map(function ($section) use ($allowedPages, $isAdmin) {
-            $section['items'] = collect($section['items'])->filter(function ($item) use ($allowedPages, $isAdmin) {
+        ->map(function ($section) use ($allowedPages, $isAdmin, $isSupervisor) {
+            $section['items'] = collect($section['items'])->filter(function ($item) use ($allowedPages, $isAdmin, $isSupervisor) {
                 if (!\Illuminate\Support\Facades\Route::has($item['route'])) {
                     return false;
+                }
+                if ($isSupervisor) {
+                    return !empty($item['supervisor']);
                 }
                 if (!empty($item['admin_only'])) {
                     return $isAdmin;
@@ -79,8 +83,8 @@
 </style>
 @endif
 
-{{-- Mobile menu is Admin-only (the topbar button is gated the same way). --}}
-@if($isAdmin)
+{{-- Mobile menu is for Admin (all items) and Supervisor (only 'supervisor'-flagged items); the topbar button is gated the same way. --}}
+@if($isAdmin || $isSupervisor)
 
 <style>
     .mobile-menu-btn { display: none; }
