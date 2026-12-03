@@ -278,7 +278,7 @@ $cancelledItems = $isModified
 
 <th width="10%">Rate</th>
 
-<th width="10%">Discount</th>
+<th width="10%">Discount/Waived</th>
 
 <th width="10%">Amount</th>
 
@@ -370,6 +370,12 @@ $sl = 1;
      move to the next page together rather than being split. --}}
 <div class="keep-together">
 
+@php
+    // Doctor-fee waivers lowered the patient's amount like a discount, so
+    // they're part of the Discount/Waived figure and of the gross.
+    $waivedTotal = (float) $tests->sum(fn ($t) => $t->waived_display ?? 0);
+@endphp
+
 <table>
 
 <tr>
@@ -379,15 +385,15 @@ $sl = 1;
     </td>
 
     <td class="amount">
-        {{ number_format($invoice->total_amount + $invoice->discount,2) }}
+        {{ number_format($invoice->total_amount + $invoice->discount + $waivedTotal,2) }}
     </td>
 
     <td class="label-blue">
-        Discount
+        Discount/Waived
     </td>
 
     <td class="amount">
-        {{ number_format($invoice->discount,2) }}
+        {{ number_format($invoice->discount + $waivedTotal,2) }}
     </td>
 
     <td class="label-blue">

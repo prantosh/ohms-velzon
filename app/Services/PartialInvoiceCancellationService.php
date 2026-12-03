@@ -206,7 +206,9 @@ class PartialInvoiceCancellationService
         $status = $newDue <= 0 ? 'Paid' : ($newPaid > 0 ? 'Partial' : 'Due');
 
         $doctorPayment = round((float) $remainingBillable->sum(
-            fn ($r) => !empty($r->doctor_payment_waived) ? 0 : (float) ($r->payment_value ?? 0)
+            fn ($r) => !empty($r->doctor_payment_waived)
+                ? 0
+                : max(0, (float) ($r->payment_value ?? 0) - (float) ($r->doctor_payment_waived_amount ?? 0))
         ), 2);
 
         // ---- new invoice --------------------------------------------------

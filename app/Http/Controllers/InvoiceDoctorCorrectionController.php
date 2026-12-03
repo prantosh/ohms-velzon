@@ -442,6 +442,10 @@ class InvoiceDoctorCorrectionController extends Controller
             return 'Doctor payment was waived on this line.';
         }
 
+        if ((float) ($line->doctor_payment_waived_amount ?? 0) > 0) {
+            return 'Doctor payment was partially waived on this line.';
+        }
+
         return null;
     }
 

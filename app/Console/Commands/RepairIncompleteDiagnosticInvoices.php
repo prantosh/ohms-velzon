@@ -155,7 +155,7 @@ class RepairIncompleteDiagnosticInvoices extends Command
 
             $doctor = $line->doctor_id ? DB::table('doctors')->where('id', $line->doctor_id)->first() : null;
             $waived = (bool) $line->doctor_payment_waived;
-            $payable = $waived ? 0 : (float) $line->payment_value;
+            $payable = $waived ? 0 : max(0, (float) $line->payment_value - (float) ($line->doctor_payment_waived_amount ?? 0));
 
             $this->line("{$invoice->invoice_no}: add payable for {$line->item_code_sub}");
 

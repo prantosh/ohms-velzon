@@ -324,7 +324,7 @@ Pay Rest Payment
                     </td>
 
                     <td>
-                        @if($row->doctor_id && $invoice->due_amount > 0 && !$row->doctor_payment_waived)
+                        @if($row->doctor_id && $invoice->due_amount > 0 && !$row->doctor_payment_waived && ($row->doctor_payment_waived_amount ?? 0) <= 0)
                             {{--
                                 Doctor replacement, for any line that carries
                                 a performing doctor, offered right
@@ -356,11 +356,18 @@ Pay Rest Payment
 
                     <td>
                         @if($row->payment_value > 0)
+                            @php
+                                $rowWaivedAmt = (float) ($row->doctor_payment_waived_amount ?? 0);
+                                $rowPartlyWaived = !$row->doctor_payment_waived && $rowWaivedAmt > 0;
+                            @endphp
                             <input
                                 type="text"
                                 class="form-control rowDoctorPayment"
-                                value="{{ number_format($row->payment_value, 2) }}"
+                                value="{{ number_format($rowPartlyWaived ? $row->payment_value - $rowWaivedAmt : $row->payment_value, 2) }}"
                                 readonly>
+                            @if($rowPartlyWaived)
+                                <small class="text-muted">of {{ number_format($row->payment_value, 2) }} (waived {{ number_format($rowWaivedAmt, 2) }})</small>
+                            @endif
                         @else
                             -
                         @endif
@@ -377,14 +384,26 @@ Pay Rest Payment
                                         class="form-check-input waiveLine"
                                         name="waive_lines[]"
                                         value="{{ $row->id }}"
-                                        data-payment-value="{{ $row->payment_value }}"
+                                        data-payment-value="{{ $row->payment_value - ($row->doctor_payment_waived_amount ?? 0) }}"
                                         id="waive_line_{{ $row->id }}">
                                     <label
                                         class="form-check-label small"
                                         for="waive_line_{{ $row->id }}">
-                                        Waive
+                                        Waive {{ ($row->doctor_payment_waived_amount ?? 0) > 0 ? 'rest' : 'all' }}
                                     </label>
                                 </div>
+                                <input
+                                    type="number"
+                                    step="0.01"
+                                    min="0"
+                                    max="{{ max(0, $row->payment_value - ($row->doctor_payment_waived_amount ?? 0) - 0.01) }}"
+                                    class="form-control form-control-sm mt-1 waivePartialLine"
+                                    name="waive_partial[{{ $row->id }}]"
+                                    data-payment-value="{{ $row->payment_value - ($row->doctor_payment_waived_amount ?? 0) }}"
+                                    placeholder="Partial waive (Rs.)">
+                                @if(($row->doctor_payment_waived_amount ?? 0) > 0)
+                                    <span class="badge bg-info mt-1">Part waived {{ number_format($row->doctor_payment_waived_amount, 2) }}</span>
+                                @endif
                             @endif
                         @else
                             -
@@ -590,7 +609,7 @@ Pay Rest Payment
                     </td>
 
                     <td>
-                        @if($row->doctor_id && $invoice->due_amount > 0 && !$row->doctor_payment_waived)
+                        @if($row->doctor_id && $invoice->due_amount > 0 && !$row->doctor_payment_waived && ($row->doctor_payment_waived_amount ?? 0) <= 0)
                             <select
                                 class="form-select form-select-sm changeDoctorSelect"
                                 name="doctor_replacements[{{ $row->id }}]"
@@ -607,11 +626,18 @@ Pay Rest Payment
 
                     <td>
                         @if($row->payment_value > 0)
+                            @php
+                                $rowWaivedAmt = (float) ($row->doctor_payment_waived_amount ?? 0);
+                                $rowPartlyWaived = !$row->doctor_payment_waived && $rowWaivedAmt > 0;
+                            @endphp
                             <input
                                 type="text"
                                 class="form-control rowDoctorPayment"
-                                value="{{ number_format($row->payment_value, 2) }}"
+                                value="{{ number_format($rowPartlyWaived ? $row->payment_value - $rowWaivedAmt : $row->payment_value, 2) }}"
                                 readonly>
+                            @if($rowPartlyWaived)
+                                <small class="text-muted">of {{ number_format($row->payment_value, 2) }} (waived {{ number_format($rowWaivedAmt, 2) }})</small>
+                            @endif
                         @else
                             -
                         @endif
@@ -628,14 +654,26 @@ Pay Rest Payment
                                         class="form-check-input waiveLine"
                                         name="waive_lines[]"
                                         value="{{ $row->id }}"
-                                        data-payment-value="{{ $row->payment_value }}"
+                                        data-payment-value="{{ $row->payment_value - ($row->doctor_payment_waived_amount ?? 0) }}"
                                         id="waive_line_{{ $row->id }}">
                                     <label
                                         class="form-check-label small"
                                         for="waive_line_{{ $row->id }}">
-                                        Waive
+                                        Waive {{ ($row->doctor_payment_waived_amount ?? 0) > 0 ? 'rest' : 'all' }}
                                     </label>
                                 </div>
+                                <input
+                                    type="number"
+                                    step="0.01"
+                                    min="0"
+                                    max="{{ max(0, $row->payment_value - ($row->doctor_payment_waived_amount ?? 0) - 0.01) }}"
+                                    class="form-control form-control-sm mt-1 waivePartialLine"
+                                    name="waive_partial[{{ $row->id }}]"
+                                    data-payment-value="{{ $row->payment_value - ($row->doctor_payment_waived_amount ?? 0) }}"
+                                    placeholder="Partial waive (Rs.)">
+                                @if(($row->doctor_payment_waived_amount ?? 0) > 0)
+                                    <span class="badge bg-info mt-1">Part waived {{ number_format($row->doctor_payment_waived_amount, 2) }}</span>
+                                @endif
                             @endif
                         @else
                             -

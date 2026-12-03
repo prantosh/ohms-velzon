@@ -41,6 +41,7 @@ class DoctorPayable extends Model
         'payment_rule',
         'payment_rate',
         'payable_amount',
+        'waived_amount',
 
         // Settlement
         'payment_status',

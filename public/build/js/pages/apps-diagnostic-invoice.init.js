@@ -1027,6 +1027,15 @@ function addTestRow(applyAutoCategory = true) {
                 Doctor waives payment
             </label>
 
+            <input
+                type="number"
+                step="0.01"
+                min="0"
+                name="tests[${rowIndex}][doctor_payment_waived_amount]"
+                class="form-control form-control-sm mt-1 waivePartialAmount"
+                placeholder="Partial waive (Rs.)"
+                title="Amount of the doctor's fee the doctor gives up (less than the full fee)">
+
         </div>
 
     </td>
@@ -1484,6 +1493,7 @@ $(document).on(
         mainRow.find('.paymentValue').val('').removeData('waived-actual-value');
         mainRow.find('.amount').removeData('pre-waiver-amount');
         mainRow.find('.waiveDoctorPayment').prop('checked', false);
+    mainRow.find('.waivePartialAmount').val('');
         mainRow.find('.waiveDoctorPaymentWrap').hide();
         calculateTotal();
 
@@ -1952,6 +1962,7 @@ function loadDoctorDropdownForItem(mainRow, itemCodeSub, categoryName) {
     mainRow.find('.amount').removeData('pre-waiver-amount');
     mainRow.find('.paymentValue').removeData('waived-actual-value');
     mainRow.find('.waiveDoctorPayment').prop('checked', false);
+    mainRow.find('.waivePartialAmount').val('');
     mainRow.find('.waiveDoctorPaymentWrap').hide();
 
     $.get(
@@ -2230,6 +2241,7 @@ $(document).on(
             mainRow.find('.amount').removeData('pre-waiver-amount');
             mainRow.find('.paymentValue').removeData('waived-actual-value');
             mainRow.find('.waiveDoctorPayment').prop('checked', false);
+    mainRow.find('.waivePartialAmount').val('');
             mainRow.find('.waiveDoctorPaymentWrap').hide();
 
             /*
@@ -2435,6 +2447,11 @@ $(document).on(
         let payment =
             selected.data('payment') || 0;
 
+        // A waiver (full or partial) belonged to the previous doctor's fee --
+        // undo its amount reduction while the old figures are still in place,
+        // then write the new doctor's fee.
+        resetDoctorWaiver(tr);
+
         tr.find('.paymentValue')
             .val(payment);
 
@@ -2466,13 +2483,6 @@ $(document).on(
         | silently carrying a stale waiver over to a different doctor/fee.
         |--------------------------------------------------------------------------
         */
-
-        let waiveCheckbox =
-            tr.find('.waiveDoctorPayment');
-
-        if (waiveCheckbox.is(':checked')) {
-            waiveCheckbox.prop('checked', false).trigger('change');
-        }
 
         tr.find('.waiveDoctorPaymentWrap')
             .toggle(parseFloat(payment) > 0);
@@ -2513,72 +2523,122 @@ $(document).on(
 |--------------------------------------------------------------------------
 */
 
-$(document).on(
-    'change',
-    '.waiveDoctorPayment',
-    function () {
+/*
+| Single place that applies/undoes a doctor-fee waiver on a line. The waived
+| part is either the whole fee ("Doctor waives payment" ticked) or a typed
+| partial amount (0 < amount < fee). In both cases:
+|   - the patient's Amount drops by the waived part,
+|   - the visible .paymentValue shows the NET still payable to the doctor,
+|   - the doctor's real scheduled fee is stashed in
+|     .paymentValue data('waived-actual-value') and swapped back in for
+|     serialization by saveInvoice(),
+|   - the pre-waiver amount is stashed in .amount data('pre-waiver-amount').
+*/
+function refreshDoctorWaiver(tr, quiet) {
 
-        let tr =
-            $(this).closest('tr');
+    let amountInput = tr.find('.amount');
+    let paymentValueInput = tr.find('.paymentValue');
+    let partialInput = tr.find('.waivePartialAmount');
+    let full = tr.find('.waiveDoctorPayment').is(':checked');
 
-        let amountInput =
-            tr.find('.amount');
+    let stash = paymentValueInput.data('waived-actual-value');
+    let wasActive = stash !== undefined;
 
-        let paymentValueInput =
-            tr.find('.paymentValue');
+    let fee = wasActive
+        ? (parseFloat(stash) || 0)
+        : (parseFloat(paymentValueInput.val()) || 0);
 
-        let currentAmount =
-            parseFloat(amountInput.val()) || 0;
+    let base = amountInput.data('pre-waiver-amount');
 
-        if ($(this).is(':checked')) {
+    if (base === undefined) {
+        base = parseFloat(amountInput.val()) || 0;
+    }
 
-            let payment =
-                parseFloat(paymentValueInput.val()) || 0;
+    let waive = 0;
 
-            amountInput.data(
-                'pre-waiver-amount',
-                currentAmount
-            );
+    if (full) {
 
-            amountInput.val(
-                Math.max(0, currentAmount - payment)
-            );
+        waive = fee;
+        partialInput.val('').prop('disabled', true);
 
-            // The submitted payment_value must stay the doctor's real
-            // scheduled fee (kept in the DB for record-keeping), but the
-            // on-screen field should read 0 so staff can see the waiver
-            // took effect -- the real figure is restored just before the
-            // form is serialized, in saveInvoice().
-            paymentValueInput.data('waived-actual-value', payment);
-            paymentValueInput.val(0);
+    } else {
 
-        } else {
+        partialInput.prop('disabled', false);
+        waive = parseFloat(partialInput.val()) || 0;
 
-            let payment =
-                paymentValueInput.data('waived-actual-value');
+        if (waive < 0 || (waive > 0 && waive >= fee)) {
 
-            if (payment !== undefined) {
-                paymentValueInput.val(payment);
-                paymentValueInput.removeData('waived-actual-value');
-            } else {
-                payment = parseFloat(paymentValueInput.val()) || 0;
+            if (!quiet && waive >= fee && fee > 0) {
+                Swal.fire({
+                    icon: 'warning',
+                    title: 'Partial waiver too large',
+                    text: 'A partial waiver must be less than the doctor\'s fee of ' +
+                        fee.toFixed(2) + '. Tick "Doctor waives payment" to waive it fully.',
+                    timer: 3500,
+                    showConfirmButton: false
+                });
             }
 
-            let restored =
-                amountInput.data('pre-waiver-amount');
+            partialInput.val('');
+            waive = 0;
+        }
+    }
 
-            amountInput.val(
-                restored !== undefined
-                    ? restored
-                    : currentAmount + payment
-            );
+    if (waive > 0) {
 
-            amountInput.removeData('pre-waiver-amount');
+        if (!wasActive) {
+            amountInput.data('pre-waiver-amount', base);
+            paymentValueInput.data('waived-actual-value', fee);
         }
 
-        calculateTotal();
+        // The floor (see the discount handler) keeps the pre-waiver amount
+        // >= the full fee for a partial waiver, so this can't go below the
+        // net payable.
+        amountInput.val(Math.max(0, base - waive));
+        paymentValueInput.val(Math.round((fee - waive) * 100) / 100);
+
+    } else if (wasActive) {
+
+        paymentValueInput.val(fee);
+        paymentValueInput.removeData('waived-actual-value');
+        amountInput.val(base);
+        amountInput.removeData('pre-waiver-amount');
     }
-);
+
+    calculateTotal();
+}
+
+// Clears any waiver on the row (restoring the pre-waiver amount) without
+// recalculating from the doctor fee -- used when the doctor/test changes.
+function resetDoctorWaiver(tr) {
+
+    let amountInput = tr.find('.amount');
+    let paymentValueInput = tr.find('.paymentValue');
+    let base = amountInput.data('pre-waiver-amount');
+
+    if (base !== undefined) {
+        amountInput.val(base);
+        amountInput.removeData('pre-waiver-amount');
+    }
+
+    paymentValueInput.removeData('waived-actual-value');
+    tr.find('.waiveDoctorPayment').prop('checked', false);
+    tr.find('.waivePartialAmount').val('').prop('disabled', false);
+}
+
+$(document).on('change', '.waiveDoctorPayment', function () {
+    refreshDoctorWaiver($(this).closest('tr'));
+});
+
+// Live on every keypress so Gross/Due update instantly. While typing, an
+// over-large value is just rejected silently; the warning is shown on blur.
+$(document).on('input', '.waivePartialAmount', function () {
+    refreshDoctorWaiver($(this).closest('tr'), true);
+});
+
+$(document).on('change', '.waivePartialAmount', function () {
+    refreshDoctorWaiver($(this).closest('tr'));
+});
 
 /*
 |--------------------------------------------------------------------------
@@ -2653,10 +2713,21 @@ $(document).on(
         let isWaived =
             mainRow.find('.waiveDoctorPayment').is(':checked');
 
+        // For a PARTIAL waiver .paymentValue shows the net, but the floor
+        // must protect the full scheduled fee (the waiver then comes off on
+        // top), so prefer the stashed real fee.
+        let stashedFee =
+            mainRow.find('.paymentValue').data('waived-actual-value');
+
+        let partialWaive =
+            isWaived ? 0 : (parseFloat(mainRow.find('.waivePartialAmount').val()) || 0);
+
         let doctorPayable =
             isWaived
                 ? 0
-                : (parseFloat(mainRow.find('.paymentValue').val()) || 0);
+                : (stashedFee !== undefined
+                    ? (parseFloat(stashedFee) || 0)
+                    : (parseFloat(mainRow.find('.paymentValue').val()) || 0));
 
         if (doctorPayable > 0 && amount < doctorPayable) {
 
@@ -2672,7 +2743,7 @@ $(document).on(
             });
         }
 
-        if (isWaived) {
+        if (isWaived || (partialWaive > 0 && stashedFee !== undefined)) {
 
             // Keep the waived reduction applied on top of whatever the
             // discount fields just computed, and refresh the restore point
@@ -2681,7 +2752,9 @@ $(document).on(
             // .waiveDoctorPayment handler), so the real fee comes from the
             // stashed data attribute instead.
             let payment =
-                parseFloat(mainRow.find('.paymentValue').data('waived-actual-value')) || 0;
+                isWaived
+                    ? (parseFloat(stashedFee) || 0)
+                    : partialWaive;
 
             mainRow.find('.amount').data('pre-waiver-amount', amount);
 
@@ -2972,12 +3045,33 @@ $('#btnConfirmSaveDiagnostic').on('click', function () {
 |--------------------------------------------------------------------------
 */
 
+function getRowWaiveAmount(tr) {
+
+    // A ticked "Waive all/rest" waives the line's whole unwaived fee;
+    // otherwise a typed partial amount (capped just under that fee).
+    let cb = tr.find('.waiveLine');
+
+    if (!cb.length) {
+        return 0;
+    }
+
+    let remaining = parseFloat(cb.data('payment-value')) || 0;
+
+    if (cb.is(':checked')) {
+        return remaining;
+    }
+
+    let partial = parseFloat(tr.find('.waivePartialLine').val()) || 0;
+
+    return Math.min(Math.max(0, partial), remaining);
+}
+
 function getWaiverReduction() {
 
     let total = 0;
 
-    $('.waiveLine:checked').each(function () {
-        total += parseFloat($(this).data('payment-value')) || 0;
+    $('.waiveLine').each(function () {
+        total += getRowWaiveAmount($(this).closest('tr'));
     });
 
     return total;
@@ -3003,37 +3097,53 @@ function getAdjustedDueAmount() {
     return parseFloat($('#due_amount').val()) || 0;
 }
 
-$(document).on('change', '.waiveLine', function () {
+$(document).on('change input', '.waiveLine, .waivePartialLine', function () {
+
+    let tr = $(this).closest('tr');
+
+    // The two controls are alternatives: ticking the box clears the typed
+    // amount, typing an amount un-ticks the box.
+    if ($(this).hasClass('waiveLine') && $(this).is(':checked')) {
+        tr.find('.waivePartialLine').val('');
+    }
+
+    if ($(this).hasClass('waivePartialLine')) {
+
+        let remaining = parseFloat($(this).data('payment-value')) || 0;
+        let typed = parseFloat($(this).val()) || 0;
+
+        if (typed >= remaining && remaining > 0) {
+            // Waiving all of it is the checkbox's job.
+            $(this).val('');
+            tr.find('.waiveLine').prop('checked', true);
+            typed = 0;
+        } else if (typed > 0) {
+            tr.find('.waiveLine').prop('checked', false);
+        }
+    }
 
     // Reflect the waiver on this specific row too -- its own Amount and
     // Doctor Payment cells, not just the invoice-level totals -- so staff
     // can see exactly which line dropped and by how much.
-    let tr = $(this).closest('tr');
-    let payment = parseFloat($(this).data('payment-value')) || 0;
+    let payment = getRowWaiveAmount(tr);
     let rowAmount = tr.find('.amount');
     let rowDoctorPayment = tr.find('.rowDoctorPayment');
 
     if (rowAmount.data('original') === undefined) {
-        rowAmount.data('original', parseFloat(rowAmount.val()) || 0);
+        rowAmount.data('original', parseFloat(String(rowAmount.val()).replace(/,/g, '')) || 0);
     }
 
     if (rowDoctorPayment.data('original') === undefined) {
-        rowDoctorPayment.data('original', parseFloat(rowDoctorPayment.val()) || 0);
+        rowDoctorPayment.data('original', parseFloat(String(rowDoctorPayment.val()).replace(/,/g, '')) || 0);
     }
 
-    if ($(this).is(':checked')) {
+    rowAmount.val(
+        Math.max(0, rowAmount.data('original') - payment).toFixed(2)
+    );
 
-        rowAmount.val(
-            Math.max(0, rowAmount.data('original') - payment).toFixed(2)
-        );
-
-        rowDoctorPayment.val((0).toFixed(2));
-
-    } else {
-
-        rowAmount.val(rowAmount.data('original').toFixed(2));
-        rowDoctorPayment.val(rowDoctorPayment.data('original').toFixed(2));
-    }
+    rowDoctorPayment.val(
+        Math.max(0, rowDoctorPayment.data('original') - payment).toFixed(2)
+    );
 
     let reduction = getWaiverReduction();
 
@@ -3217,15 +3327,15 @@ function saveInvoice() {
         let actual = $(this).data('waived-actual-value');
 
         if (actual !== undefined) {
-            waivedFields.push($(this));
+            waivedFields.push({ field: $(this), shown: $(this).val() });
             $(this).val(actual);
         }
     });
 
     let formData = $("#invoiceForm").serialize();
 
-    waivedFields.forEach(function (field) {
-        field.val(0);
+    waivedFields.forEach(function (w) {
+        w.field.val(w.shown);
     });
 
     $.ajax({

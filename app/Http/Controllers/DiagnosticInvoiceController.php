@@ -736,6 +736,26 @@ class DiagnosticInvoiceController extends Controller
 
                 $isWaived = !empty($test['doctor_payment_waived']);
 
+                // Partial waiver: the doctor gives up part (not all) of the
+                // scheduled fee. The patient's line amount is reduced by that
+                // part, so the floor below still protects the FULL scheduled
+                // fee on the pre-waiver amount -- that keeps the post-waiver
+                // amount >= the net payable.
+                $partialWaive = round((float) ($test['doctor_payment_waived_amount'] ?? 0), 2);
+
+                if (!$isWaived && $partialWaive != 0.0
+                    && ($partialWaive < 0 || $partialWaive >= $doctorPayable)) {
+
+                    DB::rollBack();
+
+                    return response()->json([
+                        'status' => false,
+                        'message' => 'The partial waiver for "' . ($test['test_name'] ?? 'a test') .
+                            '" must be more than 0 and less than the doctor\'s fee of ' .
+                            number_format($doctorPayable, 2) . '. Use "Doctor waives payment" to waive it fully.'
+                    ], 422);
+                }
+
                 if (!$isWaived && $doctorPayable > 0 && $itemAmount < $doctorPayable) {
 
                     DB::rollBack();
@@ -959,8 +979,10 @@ class DiagnosticInvoiceController extends Controller
                     continue;
                 }
 
+                // Net of any partial waiver -- only that is owed to the doctor.
                 $totalDoctorPayment +=
-                    (float) ($row['payment_value'] ?? 0);
+                    (float) ($row['payment_value'] ?? 0)
+                    - (float) ($row['doctor_payment_waived_amount'] ?? 0);
             }
 
             $maxPartialPayment =
@@ -1047,7 +1069,8 @@ class DiagnosticInvoiceController extends Controller
                         (float) (
                             $row['payment_value']
                             ?? 0
-                        );
+                        )
+                        - (float) ($row['doctor_payment_waived_amount'] ?? 0);
                 }
             $invoice =
                 Invoice::create([
@@ -1157,8 +1180,16 @@ class DiagnosticInvoiceController extends Controller
                 // payable by that fee on top of it, same as the browser.
                 $amount = $this->computeDiagnosticLineAmount($row, $isManual);
 
-                if (!$isManual && $isWaived) {
-                    $amount = max(0, $amount - (float) ($row['payment_value'] ?? 0));
+                // Amount of the doctor's fee given up: all of it for a full
+                // waiver, else the validated partial figure (0 if none).
+                $scheduledFee = round((float) ($row['payment_value'] ?? 0), 2);
+                $waivedAmount = $isWaived
+                    ? $scheduledFee
+                    : min($scheduledFee, max(0, round((float) ($row['doctor_payment_waived_amount'] ?? 0), 2)));
+                $netPayable = round($scheduledFee - $waivedAmount, 2);
+
+                if (!$isManual && $waivedAmount > 0) {
+                    $amount = max(0, $amount - $waivedAmount);
                 }
 
                 DB::table('invoice_details')->insert([
@@ -1215,6 +1246,10 @@ class DiagnosticInvoiceController extends Controller
                         $row['payment_value'] ?? 0,
 
                     'doctor_payment_waived' => $isWaived,
+
+                    // How much of payment_value the doctor gave up (== the
+                    // whole fee when doctor_payment_waived is set).
+                    'doctor_payment_waived_amount' => $waivedAmount,
 
                     // Set only on an auto-added package component row --
                     // holds the item_code_sub of the package's own row on
@@ -1280,19 +1315,20 @@ class DiagnosticInvoiceController extends Controller
 
                     'payment_rule' => 'TEST_PAYMENT_MASTER',
 
-                    'payment_rate' => $isWaived
-                        ? 0
-                        : (float) ($row['payment_value'] ?? 0),
+                    'payment_rate' => $netPayable,
 
-                    'payable_amount' => $isWaived
-                        ? 0
-                        : (float) ($row['payment_value'] ?? 0),
+                    'payable_amount' => $netPayable,
+
+                    'waived_amount' => $waivedAmount,
 
                     'payment_status' => DoctorPayable::STATUS_PENDING,
 
                     'remarks' => $isWaived
                         ? trim('Doctor payment waived. ' . ($row['remarks'] ?? ''))
-                        : ($row['remarks'] ?? null),
+                        : ($waivedAmount > 0
+                            ? trim('Doctor payment partially waived: ' . number_format($waivedAmount, 2)
+                                . ' of ' . number_format($scheduledFee, 2) . '. ' . ($row['remarks'] ?? ''))
+                            : ($row['remarks'] ?? null)),
 
                     'created_by' => Auth::id(),
 
@@ -1651,6 +1687,12 @@ class DiagnosticInvoiceController extends Controller
                         )
                         +
                         ($row->additional_discount_amount ?? 0);
+
+                    // A doctor-fee waiver also reduced what the patient pays
+                    // on this line -- show it in the same column so
+                    // Rate - Discount/Waived = Amount.
+                    $row->waived_display = $this->invoiceLineWaivedAmount($row);
+                    $row->discount += $row->waived_display;
 
                     return $row;
                 });
@@ -2193,16 +2235,56 @@ class DiagnosticInvoiceController extends Controller
             $waiverReduction = 0;
             $linesToWaive = collect();
 
-            if ($request->filled('waive_lines')) {
+            // Amount to waive per invoice_details id. A ticked "Waive" box
+            // waives whatever is still unwaived on the line; a typed partial
+            // amount waives just that much (must be < the unwaived remainder).
+            $waiveAmounts = [];
+
+            if ($request->filled('waive_lines') || $request->filled('waive_partial')) {
+
+                $partialInput = collect($request->input('waive_partial', []))
+                    ->map(fn ($v) => round((float) $v, 2))
+                    ->filter(fn ($v) => $v > 0);
+
+                $candidateIds = collect($request->input('waive_lines', []))
+                    ->merge($partialInput->keys())
+                    ->unique()
+                    ->values();
 
                 $linesToWaive = DB::table('invoice_details')
                     ->where('invoice_no', $invoice->invoice_no)
-                    ->whereIn('id', $request->waive_lines)
+                    ->whereIn('id', $candidateIds)
                     ->where('doctor_payment_waived', false)
                     ->where('payment_value', '>', 0)
                     ->get();
 
-                $waiverReduction = $linesToWaive->sum('payment_value');
+                foreach ($linesToWaive as $line) {
+
+                    $remaining = round(
+                        (float) $line->payment_value - (float) ($line->doctor_payment_waived_amount ?? 0),
+                        2
+                    );
+
+                    $isFull = in_array((string) $line->id, array_map('strval', (array) $request->input('waive_lines', [])), true);
+
+                    $w = $isFull ? $remaining : (float) ($partialInput[$line->id] ?? 0);
+
+                    if ($w <= 0 || $w > $remaining) {
+
+                        DB::rollBack();
+
+                        return response()->json([
+                            'status' => false,
+                            'message' => 'The waiver for "' . $line->item_description .
+                                '" must be more than 0 and at most the unwaived doctor fee of ' .
+                                number_format($remaining, 2) . '.'
+                        ]);
+                    }
+
+                    $waiveAmounts[$line->id] = $w;
+                }
+
+                $waiverReduction = array_sum($waiveAmounts);
             }
 
             if ($waiverReduction > 0) {
@@ -2230,14 +2312,21 @@ class DiagnosticInvoiceController extends Controller
                 // the stale pre-waiver ones.
                 foreach ($linesToWaive as $line) {
 
+                    $w = $waiveAmounts[$line->id];
+
+                    $newWaivedTotal = round((float) ($line->doctor_payment_waived_amount ?? 0) + $w, 2);
+                    $fullyWaived = $newWaivedTotal >= round((float) $line->payment_value, 2);
+                    $netPayable = round((float) $line->payment_value - $newWaivedTotal, 2);
+
                     $newAmount =
-                        max(0, (float) $line->amount - (float) $line->payment_value);
+                        max(0, (float) $line->amount - $w);
 
                     DB::table('invoice_details')
                         ->where('id', $line->id)
                         ->update([
                             'amount' => $newAmount,
-                            'doctor_payment_waived' => true,
+                            'doctor_payment_waived' => $fullyWaived,
+                            'doctor_payment_waived_amount' => $newWaivedTotal,
                         ]);
 
                     $doctorPayable =
@@ -2247,13 +2336,31 @@ class DiagnosticInvoiceController extends Controller
 
                     if ($doctorPayable) {
 
+                        if ($doctorPayable->payment_status !== DoctorPayable::STATUS_PENDING) {
+
+                            DB::rollBack();
+
+                            return response()->json([
+                                'status' => false,
+                                'message' => 'Cannot waive on "' . $line->item_description .
+                                    '" -- its doctor payment has already been settled.'
+                            ]);
+                        }
+
                         $oldPayableData =
                             $doctorPayable->only($doctorPayable->getFillable());
 
-                        $doctorPayable->payment_rate = 0;
-                        $doctorPayable->payable_amount = 0;
+                        $doctorPayable->payment_rate = $netPayable;
+                        $doctorPayable->payable_amount = $netPayable;
+                        $doctorPayable->waived_amount = $newWaivedTotal;
                         $doctorPayable->remarks =
-                            trim('Doctor payment waived. ' . ($doctorPayable->remarks ?? ''));
+                            trim(
+                                ($fullyWaived
+                                    ? 'Doctor payment waived. '
+                                    : 'Doctor payment partially waived: ' . number_format($newWaivedTotal, 2)
+                                        . ' of ' . number_format((float) $line->payment_value, 2) . '. ')
+                                . ($doctorPayable->remarks ?? '')
+                            );
                         $doctorPayable->updated_by = Auth::id();
                         $doctorPayable->save();
 
@@ -2262,7 +2369,9 @@ class DiagnosticInvoiceController extends Controller
                             $doctorPayable,
                             $oldPayableData,
                             $doctorPayable->only($doctorPayable->getFillable()),
-                            'Doctor payment waived on due payment'
+                            $fullyWaived
+                                ? 'Doctor payment waived on due payment'
+                                : 'Doctor payment partially waived on due payment'
                         );
                     }
                 }
@@ -2313,7 +2422,7 @@ class DiagnosticInvoiceController extends Controller
                         continue;
                     }
 
-                    if ($line->doctor_payment_waived) {
+                    if ($line->doctor_payment_waived || (float) ($line->doctor_payment_waived_amount ?? 0) > 0) {
 
                         DB::rollBack();
 
@@ -3168,6 +3277,32 @@ class DiagnosticInvoiceController extends Controller
     |--------------------------------------------------------------------------
     */
 
+    /**
+     * Doctor-fee waiver that actually reduced this line's patient amount.
+     * Manual-category lines keep their typed amount (store() doesn't reduce
+     * it), so nothing is shown for them.
+     */
+    private function invoiceLineWaivedAmount($row): float
+    {
+        if ($this->isManualDiagnosticItem($row->item_code ?? null)) {
+            return 0.0;
+        }
+
+        $waived = round((float) ($row->doctor_payment_waived_amount ?? 0), 2);
+
+        if ($waived <= 0) {
+            return 0.0;
+        }
+
+        // Count it only if it really reduced the patient's amount. A waiver
+        // recorded afterwards on an already-paid (pre-feature) invoice is a
+        // doctor-side adjustment only -- adding it here would make
+        // Rate - Discount/Waived stop matching the Amount.
+        $expected = max(0, (float) ($row->rate ?? 0) - (float) ($row->discount ?? 0) - $waived);
+
+        return abs($expected - (float) ($row->amount ?? 0)) <= 1 ? $waived : 0.0;
+    }
+
     public function printInvoice($id)
     {
         $invoice = Invoice::findOrFail($id);
@@ -3195,6 +3330,10 @@ class DiagnosticInvoiceController extends Controller
                     $this->roundToNearestTen(($row->rate ?? 0) * ($row->additional_discount_percent ?? 0) / 100)
                     +
                     ($row->additional_discount_amount ?? 0);
+
+                // See the identical note in the WhatsApp PDF generation.
+                $row->waived_display = $this->invoiceLineWaivedAmount($row);
+                $row->discount += $row->waived_display;
 
                 return $row;
             });
