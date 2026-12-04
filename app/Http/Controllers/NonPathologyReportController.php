@@ -289,7 +289,7 @@ class NonPathologyReportController extends Controller
                 'invoice_detail_id' => 'required|integer',
                 'test_date' => 'nullable|date_format:Y-m-d',
                 'report_title' => 'nullable|string|max:255',
-                'clinical_history' => 'nullable|max:20000',
+                'clinical_history' => 'nullable|max:50000',
                 'findings' => 'nullable|max:20000',
                 'impression' => 'nullable|max:20000',
             ]

@@ -1468,9 +1468,10 @@ class DiagnosticInvoiceController extends Controller
                 );
             }
 
-            $this->autoSendInvoiceWhatsapp(
-                $invoice->id
-            );
+            // PDF render + WATI call run after the JSON response is sent so
+            // the invoice screen isn't held up by them (result is unused).
+            $invoiceIdForWhatsapp = $invoice->id;
+            dispatch(fn () => $this->autoSendInvoiceWhatsapp($invoiceIdForWhatsapp))->afterResponse();
             return response()->json([
 
                 'status' => true,
@@ -2762,9 +2763,8 @@ class DiagnosticInvoiceController extends Controller
             // picked up by the reports:release-held-whatsapp sweeper.
             \App\Services\ReportWhatsappDueGate::releaseAll($invoice->invoice_no);
 
-            $this->autoSendInvoiceWhatsapp(
-                $invoice->id
-            );
+            $invoiceIdForWhatsapp = $invoice->id;
+            dispatch(fn () => $this->autoSendInvoiceWhatsapp($invoiceIdForWhatsapp))->afterResponse();
 
             return response()->json([
                 'status' => true,

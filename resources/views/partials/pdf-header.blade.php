@@ -36,7 +36,7 @@
     opacity: 0.08;
 ">
     <img
-        src="{{ public_path('images/abssrk_logo.png') }}"
+        src="{{ public_path('images/abssrk_logo_pdf.png') }}"
         style="width: {{ $watermarkWidth }}px;">
 </div>
 @endunless
@@ -54,7 +54,7 @@
             ">
 
             <img
-                src="{{ public_path('images/iso.jpg') }}"
+                src="{{ public_path('images/iso_pdf.jpg') }}"
                 style="height:{{ $badgeHeight }}px;">
 
         </td>
@@ -107,7 +107,7 @@
             ">
 
             <img
-                src="{{ public_path('images/nabl.jpg') }}"
+                src="{{ public_path('images/nabl_pdf.jpg') }}"
                 style="height:{{ $badgeHeight }}px;">
 
         </td>

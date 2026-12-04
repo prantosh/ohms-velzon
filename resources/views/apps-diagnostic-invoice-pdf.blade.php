@@ -168,7 +168,7 @@ $cancelledItems = $isModified
      this same view's STANDARD/>6-test branch below). --}}
 
 <div style="position: fixed; top: 90px; left: 0; right: 0; text-align: center; opacity: 0.08;">
-    <img src="{{ public_path('images/abssrk_logo.png') }}" style="width: 380px;">
+    <img src="{{ public_path('images/abssrk_logo_pdf.png') }}" style="width: 380px;">
 </div>
 
 <table style="border:none; margin:0; width:100%;">
@@ -176,7 +176,7 @@ $cancelledItems = $isModified
     <tr>
 
         <td style="width:15%; border:none; text-align:left; vertical-align:middle;">
-            <img src="{{ public_path('images/iso.jpg') }}" style="height:50px;">
+            <img src="{{ public_path('images/iso_pdf.jpg') }}" style="height:50px;">
         </td>
 
         <td style="width:70%; border:none; text-align:center; vertical-align:middle;">
@@ -197,7 +197,7 @@ $cancelledItems = $isModified
         </td>
 
         <td style="width:15%; border:none; text-align:right; vertical-align:middle;">
-            <img src="{{ public_path('images/nabl.jpg') }}" style="height:50px;">
+            <img src="{{ public_path('images/nabl_pdf.jpg') }}" style="height:50px;">
         </td>
 
     </tr>
@@ -234,7 +234,7 @@ $cancelledItems = $isModified
 {{-- STANDARD: letterhead + patient details sit in the (tall) top page margin
      as a position:fixed block, so they repeat on every page. --}}
 <div style="position: fixed; top: 96px; left: 0; right: 0; text-align: center; opacity: 0.08;">
-    <img src="{{ public_path('images/abssrk_logo.png') }}" style="width: 380px;">
+    <img src="{{ public_path('images/abssrk_logo_pdf.png') }}" style="width: 380px;">
 </div>
 
 <div style="position: fixed; top: -{{ $stdTopMargin }}px; left: 0; right: 0;">
