@@ -2729,7 +2729,12 @@ $(document).on(
                     ? (parseFloat(stashedFee) || 0)
                     : (parseFloat(mainRow.find('.paymentValue').val()) || 0));
 
-        if (doctorPayable > 0 && amount < doctorPayable) {
+        // rate <= 0 means a MANUAL-category line whose amount hasn't been
+        // typed yet (picking a doctor/STAFF with a preset fee usually comes
+        // first) -- there's no discount to police, so don't raise "Discount
+        // Too High" or force the amount up to the fee. The server still
+        // enforces amount >= payable on save.
+        if (doctorPayable > 0 && rate > 0 && amount < doctorPayable) {
 
             amount = doctorPayable;
 
