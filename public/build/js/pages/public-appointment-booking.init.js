@@ -232,24 +232,65 @@ $(document).on('change', '#specialisation_id', function () {
                 html = '<div class="col-12 text-muted text-center py-4">No doctors available for this specialisation right now.</div>';
             }
 
+            // Same card design as the staff booking screen, minus the
+            // patients-booked, experience and consultation-fee sections.
             response.forEach(function (doctor) {
 
-                let image = doctor.doctor_image
-                    ? '/uploads/doctors/' + doctor.doctor_image
-                    : '/assets/images/users/avatar-1.jpg';
+                // Split the server's "<b>Day:</b> times | ..." summary into day chips.
+                let scheduleHtml = '';
+                (doctor.schedule_summary || '')
+                    .split(/<br\s*\/?>|(?:\s|&nbsp;)*\|(?:\s|&nbsp;)*/i)
+                    .forEach(function (entry) {
+                        let m = entry.match(/<b>\s*([^<:]+):?\s*<\/b>\s*(.*)/i);
+                        if (m) {
+                            scheduleHtml += `
+                                <span class="doc-day-chip">
+                                    <span class="doc-day-name">${m[1].trim().substring(0, 3)}</span>
+                                    <span class="doc-day-time">${m[2].trim()}</span>
+                                </span>`;
+                        }
+                    });
+                if (!scheduleHtml) {
+                    scheduleHtml = '<span class="text-muted small fst-italic">Schedule not available</span>';
+                }
 
                 html += `
-                    <div class="col-md-4 mb-3">
-                        <div class="card border shadow-sm h-100 doctor-card"
-                             data-id="${doctor.id}"
-                             data-name="${doctor.doctor_name}">
-                            <div class="card-body text-center">
-                                <img src="${image}" class="rounded-circle mb-2" width="90" height="90" style="object-fit:cover;">
-                                <h6 class="mb-1">${doctor.doctor_name}</h6>
-                                <p class="text-primary small mb-1">${doctor.specialisation ? doctor.specialisation.category : ''}</p>
-                                <p class="small text-muted mb-1">${doctor.qualification ?? ''}</p>
-                                <p class="small text-muted" style="min-height:3em; line-height:1.5em;">${doctor.schedule_summary ?? ''}</p>
+                    <div class="col-xl-4 col-md-6 mb-4">
+                        <div class="doc-card h-100">
+
+                            <div class="doc-card-head">
+                                <i class="ri-stethoscope-line doc-card-watermark"></i>
+                                <h5 class="doc-card-name">${doctor.doctor_name}</h5>
+                                <span class="doc-card-spec">
+                                    <i class="ri-hospital-line me-1"></i>${doctor.specialisation ? doctor.specialisation.category : ''}
+                                </span>
                             </div>
+
+                            <div class="doc-card-body">
+
+                                <div class="doc-card-qual">
+                                    <i class="ri-graduation-cap-line"></i>
+                                    <span>${doctor.qualification || '&mdash;'}</span>
+                                </div>
+
+                                <div class="doc-card-label">
+                                    <i class="ri-calendar-schedule-line me-1"></i>Available On
+                                </div>
+                                <div class="doc-card-days">
+                                    ${scheduleHtml}
+                                </div>
+
+                                <button type="button"
+                                        class="btn doc-book-btn bookAppointmentBtn w-100 mt-auto"
+                                        data-id="${doctor.id}"
+                                        data-name="${doctor.doctor_name}">
+                                    <i class="ri-calendar-check-fill"></i>
+                                    <span>Book Appointment</span>
+                                    <i class="ri-arrow-right-line doc-book-arrow"></i>
+                                </button>
+
+                            </div>
+
                         </div>
                     </div>
                 `;
@@ -260,10 +301,15 @@ $(document).on('change', '#specialisation_id', function () {
     });
 });
 
-$(document).on('click', '.doctor-card', function () {
+// Specialisation buttons: mark the clicked one active and feed its id to the
+// hidden #specialisation_id, whose change handler loads the doctor cards.
+$(document).on('click', '.spec-btn', function () {
+    $('.spec-btn').removeClass('active');
+    $(this).addClass('active');
+    $('#specialisation_id').val($(this).data('id')).trigger('change');
+});
 
-    $('.doctor-card').removeClass('selected');
-    $(this).addClass('selected');
+$(document).on('click', '.bookAppointmentBtn', function () {
 
     let doctorId = $(this).data('id');
     let doctorName = $(this).data('name');

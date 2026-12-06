@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Models\PatientOtp;
-use App\Models\Specialisation;
 use App\Models\WhatsappAutoSendSetting;
 use App\Services\AppointmentBookingService;
 use App\Services\DoctorScheduleQueryService;
@@ -44,7 +43,7 @@ class PublicAppointmentController extends Controller
 
     public function index()
     {
-        $specialisations = Specialisation::orderBy('category')->get();
+        $specialisations = $this->scheduleQuery->getScheduledSpecialisations();
 
         return view('public-appointment-booking', compact('specialisations'));
     }

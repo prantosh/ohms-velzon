@@ -42,8 +42,7 @@ class DoctorAppointmentController extends Controller
             ->where('doctor_name', 'like', 'Dr.%')
             ->get();
 
-        $specialisations = Specialisation::orderBy('category')
-            ->get();
+        $specialisations = $this->scheduleQuery->getScheduledSpecialisations();
 
         return view('apps-ecommerce-doctor-appointments', compact(
             'appointments',
@@ -250,22 +249,43 @@ class DoctorAppointmentController extends Controller
                 'appointment_date',
                 $request->appointment_date
             )
+            ->where('appointment_status', '!=', 'Cancelled')
             ->count();
 
-        // Token numbering for this doctor/date starts at 3, not 1 (see
-        // AppointmentBookingService::FIRST_TOKEN_NO), so the displayed
-        // "Total Patients Booked" figure is offset by the same +2 to stay
-        // consistent with the actual token that will be issued next.
+        // Actual number of (non-cancelled) patients booked -- no token offset.
         return response()->json([
-            'total_patients' => $count + 2
+            'total_patients' => $count
         ]);
     }
 
     public function getDoctorsBySpecialisation(Request $request)
     {
-        return response()->json(
-            $this->scheduleQuery->getDoctorsBySpecialisation($request->specialisation_id)
-        );
+        $doctors = $this->scheduleQuery->getDoctorsBySpecialisation($request->specialisation_id);
+
+        // Per-doctor count of non-cancelled bookings for today and upcoming
+        // dates, shown on the staff booking screen's doctor cards. Kept here
+        // (not in the shared query service) so the public booking flow does
+        // not expose these counts.
+        $bookings = DoctorAppointment::query()
+            ->selectRaw('doctor_id, DATE(appointment_date) as booking_date, COUNT(*) as total')
+            ->whereIn('doctor_id', $doctors->pluck('id'))
+            ->whereDate('appointment_date', '>=', now()->toDateString())
+            ->where('appointment_status', '!=', 'Cancelled')
+            ->groupBy('doctor_id', 'booking_date')
+            ->orderBy('booking_date')
+            ->get()
+            ->groupBy('doctor_id');
+
+        $doctors->each(function ($doctor) use ($bookings) {
+            $doctor->booking_counts = ($bookings->get($doctor->id) ?? collect())
+                ->map(fn ($row) => [
+                    'date' => $row->booking_date,
+                    'total' => (int) $row->total,
+                ])
+                ->values();
+        });
+
+        return response()->json($doctors);
     }
 
     public function getAvailableDays(Request $request)

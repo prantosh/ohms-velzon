@@ -55,58 +55,106 @@ function loadDoctorsBySpecialisation() {
 
                     response.forEach(function (doctor) {
 
-                        let image = doctor.doctor_image
-                            ? '/uploads/doctors/' + doctor.doctor_image
-                            : '/assets/images/users/avatar-1.jpg';
+                        // Split the server's "<b>Day:</b> times | ..." summary into day chips.
+                        let scheduleHtml = '';
+                        (doctor.schedule_summary || '')
+                            .split(/<br\s*\/?>|(?:\s|&nbsp;)*\|(?:\s|&nbsp;)*/i)
+                            .forEach(function (entry) {
+                                let m = entry.match(/<b>\s*([^<:]+):?\s*<\/b>\s*(.*)/i);
+                                if (m) {
+                                    scheduleHtml += `
+                                        <span class="doc-day-chip">
+                                            <span class="doc-day-name">${m[1].trim().substring(0, 3)}</span>
+                                            <span class="doc-day-time">${m[2].trim()}</span>
+                                        </span>`;
+                                }
+                            });
+                        if (!scheduleHtml) {
+                            scheduleHtml = '<span class="text-muted small fst-italic">Schedule not available</span>';
+                        }
+
+                        // Booked patients per upcoming date (today onwards, cancelled excluded).
+                        let todayIso = (function () {
+                            let d = new Date();
+                            return d.getFullYear() + '-' +
+                                String(d.getMonth() + 1).padStart(2, '0') + '-' +
+                                String(d.getDate()).padStart(2, '0');
+                        })();
+                        let bookingsHtml = '';
+                        (doctor.booking_counts || []).forEach(function (b) {
+                            let p = String(b.date).substring(0, 10).split('-');
+                            let dt = new Date(p[0], p[1] - 1, p[2]);
+                            let label = dt.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }) +
+                                ', ' + dt.toLocaleDateString('en-US', { weekday: 'short' });
+                            let isToday = String(b.date).substring(0, 10) === todayIso;
+                            bookingsHtml += `
+                                <span class="doc-book-chip${isToday ? ' is-today' : ''}" title="${b.total} patient(s) booked">
+                                    <span class="doc-book-date">${isToday ? 'Today' : label}</span>
+                                    <span class="doc-book-count">${b.total}</span>
+                                </span>`;
+                        });
+                        if (!bookingsHtml) {
+                            bookingsHtml = '<span class="text-muted small fst-italic">No upcoming bookings</span>';
+                        }
 
                         html += `
 
                             <div class="col-xl-4 col-md-6 mb-4">
 
-                                <div class="card h-100 shadow-sm border-0">
+                                <div class="doc-card h-100">
 
-                                    <div class="card-body text-center">
+                                    <div class="doc-card-head">
+                                        <i class="ri-stethoscope-line doc-card-watermark"></i>
+                                        <h5 class="doc-card-name">${doctor.doctor_name}</h5>
+                                        <span class="doc-card-spec">
+                                            <i class="ri-hospital-line me-1"></i>${doctor.specialisation.category}
+                                        </span>
+                                    </div>
 
-                                        <img
-                                            src="${image}"
-                                            class="rounded-circle mb-3"
-                                            width="120"
-                                            height="120"
-                                            style="object-fit:cover;"
-                                        >
+                                    <div class="doc-card-body">
 
-                                        <h5 class="mb-1">
-                                            ${doctor.doctor_name}
-                                        </h5>
+                                        <div class="doc-card-qual">
+                                            <i class="ri-graduation-cap-line"></i>
+                                            <span>${doctor.qualification || '&mdash;'}</span>
+                                        </div>
 
-                                        <p class="text-primary mb-1">
-                                            ${doctor.specialisation.category}
-                                        </p>
+                                        <div class="doc-card-label">
+                                            <i class="ri-calendar-schedule-line me-1"></i>Available On
+                                        </div>
+                                        <div class="doc-card-days">
+                                            ${scheduleHtml}
+                                        </div>
 
-                                        <p class="mb-1">
-                                            ${doctor.qualification ?? ''}
-                                        </p>
+                                        <div class="doc-card-label">
+                                            <i class="ri-user-follow-line me-1"></i>Patients Booked
+                                        </div>
+                                        <div class="doc-card-days">
+                                            ${bookingsHtml}
+                                        </div>
 
-                                        <p class="small text-muted text-start mb-2 px-2"
-                                           style="min-height:3em; line-height:1.5em;">
-                                            ${doctor.schedule_summary || ''}
-                                        </p>
-
-                                        <p class="mb-1">
-                                            Experience :
-                                            ${doctor.experience_years ?? 0} Years
-                                        </p>
-
-                                        <p class="mb-3 fw-semibold text-success">
-                                            Consultation Fee : &#8377;${Number(doctor.consultation_fee_total ?? 0).toFixed(2)}
-                                        </p>
+                                        <div class="row g-2 mt-auto">
+                                            <div class="col-6">
+                                                <div class="doc-stat doc-stat-exp">
+                                                    <div class="doc-stat-label">Experience</div>
+                                                    <div class="doc-stat-value">${doctor.experience_years ?? 0} <small>Yrs</small></div>
+                                                </div>
+                                            </div>
+                                            <div class="col-6">
+                                                <div class="doc-stat doc-stat-fee">
+                                                    <div class="doc-stat-label">Consultation Fee</div>
+                                                    <div class="doc-stat-value">&#8377;${Number(doctor.consultation_fee_total ?? 0).toFixed(2)}</div>
+                                                </div>
+                                            </div>
+                                        </div>
 
                                         <button
-                                            class="btn btn-primary bookAppointmentBtn"
+                                            class="btn doc-book-btn bookAppointmentBtn w-100 mt-3"
                                             data-id="${doctor.id}"
                                             data-name="${doctor.doctor_name}"
                                         >
-                                            Book Appointment
+                                            <i class="ri-calendar-check-fill"></i>
+                                            <span>Book Appointment</span>
+                                            <i class="ri-arrow-right-line doc-book-arrow"></i>
                                         </button>
 
                                     </div>

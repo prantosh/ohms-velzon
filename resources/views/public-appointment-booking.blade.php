@@ -11,9 +11,24 @@ Book Doctor Appointment Online
 
 <style>
     .booking-wrapper {
-        max-width: 900px;
+        max-width: 1240px;
         margin: 0 auto;
         padding: 40px 15px;
+    }
+
+    /* The mobile/OTP and details forms read better narrow; only the
+       specialisation + doctor step uses the full width. */
+    #step-mobile,
+    #step-details {
+        max-width: 900px;
+        margin-left: auto;
+        margin-right: auto;
+    }
+
+    /* The light-theme override below forces every h5 dark; keep the
+       doctor name white on the card's gradient header. */
+    .booking-wrapper .doc-card-name {
+        color: #fff !important;
     }
 
     .booking-step {
@@ -22,20 +37,6 @@ Book Doctor Appointment Online
 
     .booking-step.active {
         display: block;
-    }
-
-    .doctor-card {
-        cursor: pointer;
-        transition: transform .2s ease, box-shadow .2s ease;
-    }
-
-    .doctor-card:hover {
-        transform: translateY(-4px);
-        box-shadow: 0 .75rem 1.5rem rgba(0,0,0,.1);
-    }
-
-    .doctor-card.selected {
-        border: 2px solid #405189 !important;
     }
 
     #otpInputs input {
@@ -52,8 +53,7 @@ Book Doctor Appointment Online
      * so that combination reads as low-contrast light text on white. Force
      * a plain light theme here regardless of the inherited attribute.
      */
-    .booking-wrapper .card,
-    .booking-wrapper .doctor-card {
+    .booking-wrapper .card {
         background-color: #fff !important;
         color: #212529 !important;
     }
@@ -89,11 +89,15 @@ Book Doctor Appointment Online
     }
 </style>
 
+@include('partials.doctor-booking-styles')
+
 @endsection
 
 @section('content')
 
-<div class="booking-wrapper">
+{{-- data-bs-theme="light" resets the theme colour variables (used by the
+     specialisation icon badges) that the layout's dark <html> attribute flips. --}}
+<div class="booking-wrapper" data-bs-theme="light">
 
     <div class="text-center mb-4">
         <h3 class="fw-bold">Book Doctor Appointment</h3>
@@ -174,15 +178,13 @@ Book Doctor Appointment Online
 
         <div class="card-body">
 
-            <label class="form-label">Specialisation</label>
-            <select class="form-select mb-3" id="specialisation_id">
-                <option value="">-- Select Specialisation --</option>
-                @foreach($specialisations as $specialisation)
-                <option value="{{ $specialisation->id }}">{{ $specialisation->category }}</option>
-                @endforeach
-            </select>
+            <label class="form-label mb-2">Select Specialisation</label>
 
-            <div class="row g-3" id="doctorListDiv"></div>
+            <input type="hidden" id="specialisation_id" value="">
+
+            @include('partials.specialisation-buttons')
+
+            <div class="row g-3 mt-2" id="doctorListDiv"></div>
 
         </div>
 

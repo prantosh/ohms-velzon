@@ -7,6 +7,7 @@ use App\Models\DoctorAppointment;
 use App\Models\DoctorSchedule;
 use App\Models\DoctorScheduleException;
 use App\Models\DoctorScheduleSession;
+use App\Models\Specialisation;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
 
@@ -18,6 +19,30 @@ use Illuminate\Support\Collection;
  */
 class DoctorScheduleQueryService
 {
+    /**
+     * Specialisations with at least one active "Dr." doctor whose schedule
+     * is active and has an active session -- the same filters
+     * getDoctorsBySpecialisation() uses -- so neither booking screen offers
+     * a specialisation that would come back with no doctors.
+     */
+    public function getScheduledSpecialisations(): Collection
+    {
+        $scheduledDoctorIds = DoctorSchedule::where('status', 1)
+            ->whereHas('sessions', function ($query) {
+                $query->where('status', 1);
+            })
+            ->select('doctor_id');
+
+        $specialisationIds = Doctor::where('status', 1)
+            ->where('doctor_name', 'like', 'Dr.%')
+            ->whereIn('id', $scheduledDoctorIds)
+            ->select('specialisation_code');
+
+        return Specialisation::whereIn('id', $specialisationIds)
+            ->orderBy('category')
+            ->get();
+    }
+
     public function getDoctorsBySpecialisation(int $specialisationId): Collection
     {
         $doctors = Doctor::with('specialisation')

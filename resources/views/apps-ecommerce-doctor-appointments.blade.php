@@ -23,6 +23,7 @@
       href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
 <link rel="stylesheet"
       href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css">
+@include('partials.doctor-booking-styles')
 @endsection
 
 @section('content')
@@ -49,28 +50,18 @@
 
                 <div class="row g-3 align-items-center">
 
-                    <div class="col-md-4">
+                    <div class="col-12">
 
                         <label class="form-label mb-2">
                             Select Specialisation
                         </label>
 
-                        <select class="form-select"
-                                id="specialisation_id">
+                        {{-- Holds the chosen specialisation; the page JS listens for its change event --}}
+                        <input type="hidden"
+                               id="specialisation_id"
+                               value="">
 
-                            <option value="">
-                                Select Specialisation
-                            </option>
-
-                            @foreach($specialisations as $specialisation)
-
-                                <option value="{{ $specialisation->id }}">
-                                    {{ $specialisation->category }}
-                                </option>
-
-                            @endforeach
-
-                        </select>
+                        @include('partials.specialisation-buttons')
 
                     </div>
 
@@ -440,5 +431,14 @@
 
 <script src="{{ URL::asset('build/js/pages/ecommerce-doctor-appointment-list.init.js') }}?v={{ filemtime(public_path('build/js/pages/ecommerce-doctor-appointment-list.init.js')) }}"></script>
 <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+<script>
+    // Specialisation buttons: mark the clicked one active and feed its id to the
+    // hidden #specialisation_id, whose change handler loads the doctor list.
+    $(document).on('click', '.spec-btn', function () {
+        $('.spec-btn').removeClass('active');
+        $(this).addClass('active');
+        $('#specialisation_id').val($(this).data('id')).trigger('change');
+    });
+</script>
 
 @endsection
