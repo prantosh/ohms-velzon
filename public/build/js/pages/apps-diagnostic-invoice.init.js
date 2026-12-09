@@ -4129,7 +4129,13 @@ $(document).on('click', '#searchPatient', function () {
 
                 $('#patientListBody').html('');
 
+                // Kept so picking a row fills the form without another
+                // round trip (and another patients query) to the server.
+                window.searchedPatients = {};
+
                 $.each(response.patients, function (i, row) {
+
+                    window.searchedPatients[row.patient_id] = row;
 
                                     $('#patientListBody').append(`
 
@@ -4395,14 +4401,12 @@ $(document).on(
 
         resetInvoiceDetails();
 
-        $.get(
-            '/diagnostic-invoice/get-patient/' +
-            patientId,
+        // Search results already carry everything needed (patient fields +
+        // discount eligibility). The server round trips remain only as a
+        // fallback if the row somehow isn't in the cached results.
+        let cached = (window.searchedPatients || {})[patientId];
 
-            function (response) {
-
-                let p =
-                    response.patient;
+        let fillPatient = function (p, discount) {
 
                 $('#patient_id')
                     .val(p.patient_id);
@@ -4429,26 +4433,43 @@ $(document).on(
 
                 enableInvoiceSection();
 
+                if (discount.messages && discount.messages.length > 0) {
+
+                    $('#discountMessage').html(
+                        discount.messages.join(' | ')
+                    );
+
+                } else {
+
+                    $('#discountMessage').html(
+                        'Patient is not eligible for any standard discount.'
+                    );
+                }
+
+                window.isEmployeeMember = discount.is_member;
+                window.isSeniorCitizen = parseInt(p.age_years_now ?? p.age) >= 60;
+        };
+
+        if (cached && cached.discount_messages !== undefined) {
+
+            fillPatient(cached, {
+                messages: cached.discount_messages,
+                is_member: cached.is_member
+            });
+
+            return;
+        }
+
+        $.get(
+            '/diagnostic-invoice/get-patient/' + patientId,
+            function (response) {
+
+                let p = response.patient;
+
                 $.get(
                     '/diagnostic-invoice/patient-discount/' + patientId,
-
                     function (d) {
-
-                        if (d.messages && d.messages.length > 0) {
-
-                            $('#discountMessage').html(
-                                d.messages.join(' | ')
-                            );
-
-                        } else {
-
-                            $('#discountMessage').html(
-                                'Patient is not eligible for any standard discount.'
-                            );
-                        }
-
-                        window.isEmployeeMember = d.is_member;
-                        window.isSeniorCitizen = parseInt(p.age_years_now ?? p.age) >= 60;
+                        fillPatient(p, d);
                     }
                 );
             }

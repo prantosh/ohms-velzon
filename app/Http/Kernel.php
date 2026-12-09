@@ -42,6 +42,9 @@ class Kernel extends HttpKernel
             \App\Http\Middleware\RequireAuthentication::class,
             \App\Http\Middleware\CheckPageAccess::class,
             \App\Http\Middleware\CheckScreenLock::class,
+            // Must stay last: everything above checks against production
+            // before a test user's request is switched to the sandbox.
+            \App\Http\Middleware\SandboxMode::class,
 
         ],
 

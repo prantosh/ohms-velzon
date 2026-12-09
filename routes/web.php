@@ -1752,6 +1752,21 @@ Route::middleware(['auth'])
         Route::post('/run', 'run')->name('run');
     });
 
+// Admin-only. The system/sandbox prefix is exempt from the SandboxMode
+// middleware -- keep these routes under it.
+Route::middleware(['auth'])
+    ->prefix('system/sandbox')
+    ->name('sandbox.')
+    ->controller(App\Http\Controllers\SandboxController::class)
+    ->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::get('/status', 'status')->name('status');
+        Route::post('/refresh', 'refresh')->name('refresh');
+        Route::post('/toggle-view', 'toggleView')->name('toggle-view');
+        Route::post('/test-user', 'setTestUser')->name('test-user');
+        Route::get('/exports/{file}', 'download')->name('download');
+    });
+
 Route::prefix('maintenance-mode')->group(function () {
 
     Route::get('/', [MaintenanceController::class, 'index'])

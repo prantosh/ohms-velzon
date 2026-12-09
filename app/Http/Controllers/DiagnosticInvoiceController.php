@@ -68,7 +68,7 @@ class DiagnosticInvoiceController extends Controller
      * user's own name or one of their registered family members
      * (family_member_1/2/3 -- see the migration comment on that column).
      */
-    private function resolveMemberEligibility(string $mobileNo, string $patientName): bool
+    private function resolveMemberEligibility(string $mobileNo, string $patientName, $memberUsers = null): bool
     {
         $normalizedName = strtolower(trim($patientName));
 
@@ -76,9 +76,15 @@ class DiagnosticInvoiceController extends Controller
             return false;
         }
 
-        return User::where('mobile_no', trim($mobileNo))
-            ->whereIn('role', ['Member', 'Supervisor', 'Employee'])
-            ->get()
+        // $memberUsers: optional preloaded member-tier users (any mobiles),
+        // so a caller checking several patients runs one users query.
+        $users = $memberUsers !== null
+            ? $memberUsers->filter(fn ($u) => trim((string) $u->mobile_no) === trim($mobileNo))
+            : User::where('mobile_no', trim($mobileNo))
+                ->whereIn('role', ['Member', 'Supervisor', 'Employee'])
+                ->get();
+
+        return $users
             ->contains(function ($u) use ($normalizedName) {
                 return in_array($normalizedName, array_filter([
                     strtolower(trim($u->name)),
@@ -882,16 +888,12 @@ class DiagnosticInvoiceController extends Controller
                 ], 422);
             }
 
-            $patient =
-                DB::table('patients')
-                    ->where(
-                        'patient_id',
-                        $request->patient_id
-                    )
-                    ->first();
+            // One read serves both branches: the model is used for the
+            // returning-patient correction below, so it isn't fetched again.
+            $patientModel =
+                Patient::where('patient_id', $request->patient_id)->first();
 
-
-            if (!$patient) {
+            if (!$patientModel) {
                 DB::table('patients')
                     ->insert([
 
@@ -934,34 +936,29 @@ class DiagnosticInvoiceController extends Controller
                 // the shared patients record -- it only ever landed on this
                 // invoice. Mirrors the same correction pattern already used
                 // in DoctorVisitInvoiceController::store().
-                $patientModel =
-                    Patient::where('patient_id', $request->patient_id)->first();
+                $oldPatientData =
+                    $patientModel->only(['patient_name', 'age', 'age_months', 'gender']);
 
-                if ($patientModel) {
+                // Eloquent skips the UPDATE entirely when nothing changed.
+                $patientModel->update([
+                    'patient_name' => $request->patient_name,
+                    'age' => $parsedAge['years'] ?? null,
+                    'age_months' => $parsedAge['months'] ?? null,
+                    'gender' => $request->patient_gender,
+                ]);
 
-                    $oldPatientData =
-                        $patientModel->only(['patient_name', 'age', 'age_months', 'gender']);
+                $newPatientData =
+                    $patientModel->only(['patient_name', 'age', 'age_months', 'gender']);
 
-                    $patientModel->update([
-                        'patient_name' => $request->patient_name,
-                        'age' => $parsedAge['years'] ?? null,
-                        'age_months' => $parsedAge['months'] ?? null,
-                        'gender' => $request->patient_gender,
-                    ]);
+                if ($oldPatientData !== $newPatientData) {
 
-                    $newPatientData =
-                        $patientModel->only(['patient_name', 'age', 'age_months', 'gender']);
-
-                    if ($oldPatientData !== $newPatientData) {
-
-                        $auditService->logUpdate(
-                            self::PATIENT_MODULE_CODE,
-                            $patientModel,
-                            $oldPatientData,
-                            $newPatientData,
-                            'Patient details corrected during diagnostic invoice creation'
-                        );
-                    }
+                    $auditService->logUpdate(
+                        self::PATIENT_MODULE_CODE,
+                        $patientModel,
+                        $oldPatientData,
+                        $newPatientData,
+                        'Patient details corrected during diagnostic invoice creation'
+                    );
                 }
             }
 
@@ -1554,10 +1551,35 @@ class DiagnosticInvoiceController extends Controller
         // existing ID instead of minting a new one. The screen then saves
         // the typed name/age/gender onto it (savePatient), so the latest
         // input wins.
-        $existing = \App\Models\Patient::findActiveByMobileAndName(
-            $request->mobile_no,
-            $request->patient_name
-        );
+        //
+        // One query answers both questions: rows on this mobile (for the
+        // mobile + name match) and rows whose code carries this mobile's
+        // prefix (for the next free suffix). Same rules as
+        // Patient::findActiveByMobileAndName() and Patient::nextPatientId().
+        $mobileNo = (string) $request->mobile_no;
+        $prefix = \App\Support\OfflineMode::prefix('P') . $mobileNo . '-';
+
+        $rows = $mobileNo === ''
+            ? collect()
+            : Patient::query()
+                ->where(function ($q) use ($mobileNo, $prefix) {
+                    $q->where('mobile_no', $mobileNo)
+                        ->orWhere('patient_id', 'like', $prefix . '%');
+                })
+                ->orderBy('id')
+                ->get(['id', 'patient_id', 'patient_name', 'mobile_no', 'status']);
+
+        $normalise = fn (?string $s) => strtoupper(preg_replace('/\s+/', ' ', trim((string) $s)));
+        $wanted = $normalise($request->patient_name);
+
+        $existing = $wanted === ''
+            ? null
+            : $rows->first(fn ($p) =>
+                // rtrim: MySQL's = (used by the query) ignores trailing spaces.
+                rtrim((string) $p->mobile_no) === rtrim($mobileNo)
+                && $p->status === 'A'
+                && $normalise($p->patient_name) === $wanted
+            );
 
         if ($existing) {
 
@@ -1568,7 +1590,13 @@ class DiagnosticInvoiceController extends Controller
             ]);
         }
 
-        $patientId = \App\Models\Patient::nextPatientId((string) $request->mobile_no);
+        $max = $rows
+            ->pluck('patient_id')
+            ->filter(fn ($id) => str_starts_with((string) $id, $prefix))
+            ->map(fn ($id) => (int) substr($id, strlen($prefix)))
+            ->max() ?? 0;
+
+        $patientId = $prefix . str_pad($max + 1, 2, '0', STR_PAD_LEFT);
 
         return response()->json([
             'status' => true,
@@ -1841,12 +1869,44 @@ class DiagnosticInvoiceController extends Controller
             ->get([
                 'patient_id',
                 'patient_name',
+                'mobile_no',
                 'age',
                 'age_months',
                 'age_recorded_on',
                 'gender'
             ])
             ->each(fn ($p) => $p->exposeAge());
+
+        // Discount eligibility is sent with each row (same rules as
+        // getPatientDiscountEligibility), so picking a patient on the form
+        // needs no further request -- and no further patients query.
+        $memberUsers = $patients->isEmpty()
+            ? collect()
+            : User::whereIn('mobile_no', $patients->pluck('mobile_no')->map(fn ($m) => trim((string) $m))->unique()->values())
+                ->whereIn('role', ['Member', 'Supervisor', 'Employee'])
+                ->get(['mobile_no', 'name', 'family_member_1', 'family_member_2', 'family_member_3']);
+
+        $patients->each(function ($p) use ($memberUsers) {
+
+            $messages = [];
+
+            if ((int) ($p->age_years_now ?? $p->age) >= 60) {
+                $messages[] = 'Patient is eligible for discount under Senior Citizen category.';
+            }
+
+            $isMember = $this->resolveMemberEligibility(
+                $p->mobile_no ?? '',
+                $p->patient_name ?? '',
+                $memberUsers
+            );
+
+            if ($isMember) {
+                $messages[] = 'Patient is eligible for discount under Member / Employee category.';
+            }
+
+            $p->setAttribute('discount_messages', $messages);
+            $p->setAttribute('is_member', $isMember);
+        });
 
         return response()->json([
             'status' => true,

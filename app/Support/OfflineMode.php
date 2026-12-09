@@ -18,6 +18,13 @@ class OfflineMode
 
     public static function prefix(string $prefix): string
     {
+        // Sandbox (test users): TST keeps test document numbers -- and the
+        // PDFs named after them in public/invoices -- apart from
+        // production's. See App\Support\Sandbox.
+        if (Sandbox::isActive()) {
+            return 'TST' . $prefix;
+        }
+
         return self::isActive() ? 'OFF' . $prefix : $prefix;
     }
 }

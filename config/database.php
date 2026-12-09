@@ -64,6 +64,32 @@ return [
             ]) : [],
         ],
 
+        // Test users' database -- a periodic full copy of 'mysql' (see
+        // App\Support\Sandbox and App\Services\SandboxRefresher). Leave
+        // SANDBOX_DB_DATABASE empty to switch the sandbox off entirely.
+        // Same server and, by default, the same credentials as 'mysql':
+        // the refresh copies table-to-table inside MySQL, so this user
+        // must be able to SELECT from the production database too.
+        'sandbox' => [
+            'driver' => 'mysql',
+            'host' => env('SANDBOX_DB_HOST', env('DB_HOST', '127.0.0.1')),
+            'port' => env('SANDBOX_DB_PORT', env('DB_PORT', '3306')),
+            'database' => env('SANDBOX_DB_DATABASE', ''),
+            'username' => env('SANDBOX_DB_USERNAME', env('DB_USERNAME', 'root')),
+            'password' => env('SANDBOX_DB_PASSWORD', env('DB_PASSWORD', '')),
+            'unix_socket' => env('DB_SOCKET', ''),
+            'charset' => 'utf8mb4',
+            'collation' => 'utf8mb4_unicode_ci',
+            'prefix' => '',
+            'prefix_indexes' => true,
+            'strict' => true,
+            'engine' => null,
+            'timezone' => '+05:30',
+            'options' => extension_loaded('pdo_mysql') ? array_filter([
+                PDO::MYSQL_ATTR_SSL_CA => env('MYSQL_ATTR_SSL_CA'),
+            ]) : [],
+        ],
+
         'pgsql' => [
             'driver' => 'pgsql',
             'url' => env('DATABASE_URL'),

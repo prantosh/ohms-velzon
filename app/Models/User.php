@@ -66,6 +66,8 @@ class User extends Authenticatable
      */
     protected $casts = [
         'email_verified_at' => 'datetime',
+        // Not fillable on purpose: set only from the Admin sandbox page.
+        'is_test_user' => 'boolean',
     ];
 
     public function roleAccess()

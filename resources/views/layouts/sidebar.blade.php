@@ -112,6 +112,9 @@
                                         <a href="{{ route('system-migration.index') }}" class="nav-link">Database Migrations</a>
                                         </li>
                             <li class="nav-item">
+                                        <a href="{{ route('sandbox.index') }}" class="nav-link">Test Sandbox</a>
+                                        </li>
+                            <li class="nav-item">
                                         <a href="{{ route('invoice-doctor-correction.index') }}" class="nav-link">@lang('translation.invoicedoctorcorrection')</a>
                                         </li>
                             <li class="nav-item">

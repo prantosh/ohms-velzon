@@ -12,6 +12,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\Rule;
 use Exception;
 
 class ExpenditureController extends Controller
@@ -19,6 +20,9 @@ class ExpenditureController extends Controller
     private const MODULE_CODE = 'EXPENDITURE';
 
     private const PAYMENT_MODES = ['Cash', 'Card', 'UPI', 'Bank', 'Cheque'];
+
+    // Only Supervisors can be picked as "Expenditure By".
+    private const EXPENDITURE_BY_ROLE = 'Supervisor';
 
     /*
     |--------------------------------------------------------------------------
@@ -30,7 +34,7 @@ class ExpenditureController extends Controller
     {
         $categories = ExpenditureCategory::orderBy('description')->get(['id', 'description']);
         $agencies = ExpenditureAgency::orderBy('description')->get(['id', 'description']);
-        $users = User::orderBy('name')->get(['id', 'name']);
+        $users = User::where('role', self::EXPENDITURE_BY_ROLE)->orderBy('name')->get(['id', 'name']);
 
         return view('apps-expenditure', compact('categories', 'agencies', 'users'));
     }
@@ -113,7 +117,7 @@ class ExpenditureController extends Controller
             'bank_name' => 'nullable|string|max:150',
             'bill_number' => 'nullable|string|max:50',
             'cheque_date' => 'nullable|date',
-            'expenditure_by' => 'required|exists:users,id',
+            'expenditure_by' => ['required', Rule::exists('users', 'id')->where('role', self::EXPENDITURE_BY_ROLE)],
             'remarks' => 'nullable|string',
         ]);
 
@@ -196,7 +200,13 @@ class ExpenditureController extends Controller
             'bank_name' => 'nullable|string|max:150',
             'bill_number' => 'nullable|string|max:50',
             'cheque_date' => 'nullable|date',
-            'expenditure_by' => 'required|exists:users,id',
+            // An older entry may name a non-Supervisor; allow keeping that value unchanged.
+            'expenditure_by' => [
+                'required',
+                (string) $request->expenditure_by === (string) ExpenditureTransaction::whereKey($id)->value('expenditure_by')
+                    ? Rule::exists('users', 'id')
+                    : Rule::exists('users', 'id')->where('role', self::EXPENDITURE_BY_ROLE),
+            ],
             'remarks' => 'nullable|string',
         ]);
 

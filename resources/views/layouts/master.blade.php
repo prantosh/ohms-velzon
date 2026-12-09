@@ -83,6 +83,23 @@
     </div>
     <!-- END layout-wrapper -->
 
+    @if (!empty($sandboxActive))
+    {{-- Shown on every page of a sandbox request (test user, or Admin with
+         Sandbox view on) -- see App\Support\Sandbox. --}}
+    <div style="position:fixed;left:0;right:0;bottom:0;z-index:1100;background:#d63939;color:#fff;
+                text-align:center;font-weight:600;padding:6px 12px;font-size:13px;box-shadow:0 -2px 8px rgba(0,0,0,.2);">
+        <i class="ri-flask-line"></i>
+        TEST SANDBOX — not live data. Nothing here affects real accounts; no WhatsApp or email is sent.
+        @if (!empty($sandboxRefreshedAt))
+            <span style="font-weight:400;">Data copied {{ $sandboxRefreshedAt->format('d-m-Y h:i A') }}.</span>
+        @endif
+        @if (optional(Auth::user())->role === 'Admin')
+            <a href="{{ route('sandbox.index') }}" style="color:#fff;text-decoration:underline;margin-left:8px;">Turn off Sandbox view</a>
+        @endif
+    </div>
+    <div style="height:34px;"></div>
+    @endif
+
     @unless(request()->boolean('embed'))
     @include('layouts.customizer')
     @endunless
