@@ -189,8 +189,25 @@
         return;
     }
 
+    var failures = 0;
+    var ticks = 0;
     var poll = setInterval(function () {
-        $.getJSON('{{ route('sandbox.status') }}', function (s) {
+        ticks++;
+
+        // Safety net: whatever the status calls do, re-read the page every
+        // 60s so a finished refresh can never leave a stale progress bar.
+        if (ticks % 20 === 0) {
+            window.location.reload();
+            return;
+        }
+
+        $.ajax({
+            url: '{{ route('sandbox.status') }}',
+            dataType: 'json',
+            cache: false,
+            timeout: 10000
+        }).done(function (s) {
+            failures = 0;
 
             if (!s.refreshing) {
                 clearInterval(poll);
@@ -204,6 +221,13 @@
             if (r.total > 0) {
                 $('#refreshCount').text(r.done + ' / ' + r.total + ' tables');
                 $('#refreshBar').css('width', Math.max(3, Math.round(r.done / r.total * 100)) + '%');
+            }
+        }).fail(function () {
+            // Status unreachable (timeout, logged out, server error): the
+            // refresh itself may well have finished, so reload to find out.
+            if (++failures >= 3) {
+                clearInterval(poll);
+                window.location.reload();
             }
         });
     }, 3000);
