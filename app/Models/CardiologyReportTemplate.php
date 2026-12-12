@@ -38,6 +38,11 @@ class CardiologyReportTemplate extends Model
         'updated_by',
     ];
 
+    public function studies()
+    {
+        return $this->hasMany(CardiologyReportTemplateStudy::class, 'template_id');
+    }
+
     public function creator()
     {
         return $this->belongsTo(User::class, 'created_by');

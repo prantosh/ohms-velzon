@@ -21,6 +21,11 @@ class UsgReportTemplate extends Model
         'updated_by',
     ];
 
+    public function studies()
+    {
+        return $this->hasMany(UsgReportTemplateStudy::class, 'template_id');
+    }
+
     public function creator()
     {
         return $this->belongsTo(User::class, 'created_by');

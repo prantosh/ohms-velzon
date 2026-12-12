@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\InvoiceItemDetail;
 use App\Models\UsgReportTemplate;
+use App\Models\UsgReportTemplateStudy;
 use App\Services\AuditService;
 use App\Services\HtmlSanitizerService;
 use Illuminate\Http\Request;
@@ -30,7 +31,7 @@ class UsgReportTemplateController extends Controller
     {
         $perPage = $request->get('per_page', 10);
 
-        $query = UsgReportTemplate::with(['creator', 'updater']);
+        $query = UsgReportTemplate::with(['creator', 'updater', 'studies']);
 
         if ($request->filled('search')) {
 
@@ -38,7 +39,8 @@ class UsgReportTemplateController extends Controller
 
             $query->where(function ($q) use ($search) {
                 $q->where('title', 'like', "%{$search}%")
-                    ->orWhere('item_code_sub', 'like', "%{$search}%");
+                    ->orWhere('item_code_sub', 'like', "%{$search}%")
+                    ->orWhereHas('studies', fn ($s) => $s->where('item_code_sub', 'like', "%{$search}%"));
             });
         }
 
@@ -47,7 +49,9 @@ class UsgReportTemplateController extends Controller
             ->orderBy('title')
             ->paginate($perPage);
 
-        $itemCodeSubs = collect($templates->items())->pluck('item_code_sub')->unique();
+        $itemCodeSubs = collect($templates->items())
+            ->flatMap(fn ($t) => $t->studies->pluck('item_code_sub')->push($t->item_code_sub))
+            ->unique();
 
         $studyNames = InvoiceItemDetail::where('item_code', 'USG001')
             ->whereIn('item_code_sub', $itemCodeSubs)
@@ -55,7 +59,12 @@ class UsgReportTemplateController extends Controller
 
         $templates->getCollection()->transform(function ($row) use ($studyNames) {
 
-            $row->study_name = $studyNames->get($row->item_code_sub);
+            $codes = $row->studies->pluck('item_code_sub')->all() ?: [$row->item_code_sub];
+
+            $row->item_code_subs = $codes;
+            $row->study_name = collect($codes)
+                ->map(fn ($c) => $studyNames->get($c, $c))
+                ->implode(', ');
 
             $row->created_dt = optional($row->created_at)->format('d-m-Y H:i');
             $row->updated_dt = optional($row->updated_at)->format('d-m-Y H:i');
@@ -77,16 +86,31 @@ class UsgReportTemplateController extends Controller
         ]);
     }
 
+    private function syncStudies(UsgReportTemplate $template, array $codes): void
+    {
+        UsgReportTemplateStudy::where('template_id', $template->id)->delete();
+
+        foreach ($codes as $code) {
+            UsgReportTemplateStudy::create([
+                'template_id' => $template->id,
+                'item_code_sub' => $code,
+            ]);
+        }
+    }
+
     public function store(Request $request, AuditService $auditService)
     {
         $request->validate([
             'title' => 'required|max:150',
-            'item_code_sub' => 'required|exists:invoice_item_details,item_code_sub',
+            'item_code_subs' => 'required|array|min:1',
+            'item_code_subs.*' => 'required|distinct|exists:invoice_item_details,item_code_sub',
             'clinical_history' => 'nullable|string',
             'findings' => 'nullable|string',
             'impression' => 'nullable|string',
             'status' => 'required|in:ACTIVE,INACTIVE',
         ]);
+
+        $codes = array_values($request->input('item_code_subs'));
 
         DB::beginTransaction();
 
@@ -95,7 +119,7 @@ class UsgReportTemplateController extends Controller
             $template = UsgReportTemplate::create([
 
                 'title' => trim($request->title),
-                'item_code_sub' => $request->item_code_sub,
+                'item_code_sub' => $codes[0],
 
                 'clinical_history' => HtmlSanitizerService::sanitizeClinicalText($request->clinical_history),
                 'findings' => HtmlSanitizerService::sanitizeClinicalText($request->findings),
@@ -106,6 +130,8 @@ class UsgReportTemplateController extends Controller
                 'created_by' => Auth::id(),
                 'updated_by' => Auth::id(),
             ]);
+
+            $this->syncStudies($template, $codes);
 
             DB::commit();
 
@@ -136,7 +162,10 @@ class UsgReportTemplateController extends Controller
 
     public function edit($id)
     {
-        $template = UsgReportTemplate::findOrFail($id);
+        $template = UsgReportTemplate::with('studies')->findOrFail($id);
+
+        $template->item_code_subs = $template->studies->pluck('item_code_sub')->all() ?: [$template->item_code_sub];
+        $template->unsetRelation('studies');
 
         return response()->json([
             'status' => true,
@@ -148,12 +177,15 @@ class UsgReportTemplateController extends Controller
     {
         $request->validate([
             'title' => 'required|max:150',
-            'item_code_sub' => 'required|exists:invoice_item_details,item_code_sub',
+            'item_code_subs' => 'required|array|min:1',
+            'item_code_subs.*' => 'required|distinct|exists:invoice_item_details,item_code_sub',
             'clinical_history' => 'nullable|string',
             'findings' => 'nullable|string',
             'impression' => 'nullable|string',
             'status' => 'required|in:ACTIVE,INACTIVE',
         ]);
+
+        $codes = array_values($request->input('item_code_subs'));
 
         DB::beginTransaction();
 
@@ -166,7 +198,7 @@ class UsgReportTemplateController extends Controller
             $template->update([
 
                 'title' => trim($request->title),
-                'item_code_sub' => $request->item_code_sub,
+                'item_code_sub' => $codes[0],
 
                 'clinical_history' => HtmlSanitizerService::sanitizeClinicalText($request->clinical_history),
                 'findings' => HtmlSanitizerService::sanitizeClinicalText($request->findings),
@@ -176,6 +208,8 @@ class UsgReportTemplateController extends Controller
 
                 'updated_by' => Auth::id(),
             ]);
+
+            $this->syncStudies($template, $codes);
 
             DB::commit();
 
@@ -247,7 +281,7 @@ class UsgReportTemplateController extends Controller
 
     public function forStudy($itemCodeSub)
     {
-        $templates = UsgReportTemplate::where('item_code_sub', $itemCodeSub)
+        $templates = UsgReportTemplate::whereIn('id', UsgReportTemplateStudy::where('item_code_sub', $itemCodeSub)->select('template_id'))
             ->where('status', 'ACTIVE')
             ->orderBy('title')
             ->get(['id', 'title', 'clinical_history', 'findings', 'impression']);
@@ -269,12 +303,13 @@ class UsgReportTemplateController extends Controller
 
     public function all()
     {
-        $templates = UsgReportTemplate::orderBy('item_code_sub')
+        $templates = UsgReportTemplate::with('studies')
+            ->orderBy('item_code_sub')
             ->orderBy('title')
             ->get(['id', 'title', 'item_code_sub', 'status']);
 
         $studyNames = InvoiceItemDetail::where('item_code', 'USG001')
-            ->whereIn('item_code_sub', $templates->pluck('item_code_sub')->unique())
+            ->whereIn('item_code_sub', $templates->flatMap(fn ($t) => $t->studies->pluck('item_code_sub')->push($t->item_code_sub))->unique())
             ->pluck('item_description_sub', 'item_code_sub');
 
         $data = $templates->map(function ($template) use ($studyNames) {
@@ -282,7 +317,8 @@ class UsgReportTemplateController extends Controller
             return [
                 'id' => $template->id,
                 'title' => $template->title,
-                'study_name' => $studyNames->get($template->item_code_sub, $template->item_code_sub),
+                'study_name' => collect($template->studies->pluck('item_code_sub')->all() ?: [$template->item_code_sub])
+                    ->map(fn ($c) => $studyNames->get($c, $c))->implode(', '),
                 'status' => $template->status,
             ];
         });

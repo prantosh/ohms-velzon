@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\CardiologyReportTemplate;
+use App\Models\CardiologyReportTemplateStudy;
 use App\Models\InvoiceItemDetail;
 use App\Services\AuditService;
 use App\Services\HtmlSanitizerService;
@@ -41,7 +42,7 @@ class CardiologyReportTemplateController extends Controller
     {
         $perPage = $request->get('per_page', 10);
 
-        $query = CardiologyReportTemplate::with(['creator', 'updater']);
+        $query = CardiologyReportTemplate::with(['creator', 'updater', 'studies']);
 
         if ($request->filled('search')) {
 
@@ -49,7 +50,8 @@ class CardiologyReportTemplateController extends Controller
 
             $query->where(function ($q) use ($search) {
                 $q->where('title', 'like', "%{$search}%")
-                    ->orWhere('item_code_sub', 'like', "%{$search}%");
+                    ->orWhere('item_code_sub', 'like', "%{$search}%")
+                    ->orWhereHas('studies', fn ($s) => $s->where('item_code_sub', 'like', "%{$search}%"));
             });
         }
 
@@ -58,14 +60,21 @@ class CardiologyReportTemplateController extends Controller
             ->orderBy('title')
             ->paginate($perPage);
 
-        $itemCodeSubs = collect($templates->items())->pluck('item_code_sub')->unique();
+        $itemCodeSubs = collect($templates->items())
+            ->flatMap(fn ($t) => $t->studies->pluck('item_code_sub')->push($t->item_code_sub))
+            ->unique();
 
         $studyNames = InvoiceItemDetail::whereIn('item_code_sub', $itemCodeSubs)
             ->pluck('item_description_sub', 'item_code_sub');
 
         $templates->getCollection()->transform(function ($row) use ($studyNames) {
 
-            $row->study_name = $studyNames->get($row->item_code_sub);
+            $codes = $row->studies->pluck('item_code_sub')->all() ?: [$row->item_code_sub];
+
+            $row->item_code_subs = $codes;
+            $row->study_name = collect($codes)
+                ->map(fn ($c) => $studyNames->get($c, $c))
+                ->implode(', ');
 
             $row->created_dt = optional($row->created_at)->format('d-m-Y H:i');
             $row->updated_dt = optional($row->updated_at)->format('d-m-Y H:i');
@@ -91,7 +100,8 @@ class CardiologyReportTemplateController extends Controller
     {
         return array_merge([
             'title' => 'required|max:150',
-            'item_code_sub' => 'required|in:' . implode(',', CardiologyReportFields::ITEM_CODE_SUBS),
+            'item_code_subs' => 'required|array|min:1',
+            'item_code_subs.*' => 'required|distinct|in:' . implode(',', CardiologyReportFields::ITEM_CODE_SUBS),
             'status' => 'required|in:ACTIVE,INACTIVE',
         ], CardiologyReportFields::validationRules());
     }
@@ -105,9 +115,23 @@ class CardiologyReportTemplateController extends Controller
         return $data;
     }
 
+    private function syncStudies(CardiologyReportTemplate $template, array $codes): void
+    {
+        CardiologyReportTemplateStudy::where('template_id', $template->id)->delete();
+
+        foreach ($codes as $code) {
+            CardiologyReportTemplateStudy::create([
+                'template_id' => $template->id,
+                'item_code_sub' => $code,
+            ]);
+        }
+    }
+
     public function store(Request $request, AuditService $auditService)
     {
         $request->validate($this->validationRules());
+
+        $codes = array_values($request->input('item_code_subs'));
 
         DB::beginTransaction();
 
@@ -116,13 +140,15 @@ class CardiologyReportTemplateController extends Controller
             $template = CardiologyReportTemplate::create(array_merge([
 
                 'title' => trim($request->title),
-                'item_code_sub' => $request->item_code_sub,
+                'item_code_sub' => $codes[0],
                 'status' => $request->status,
 
                 'created_by' => Auth::id(),
                 'updated_by' => Auth::id(),
 
             ], $this->sanitizedFields($request)));
+
+            $this->syncStudies($template, $codes);
 
             DB::commit();
 
@@ -153,7 +179,10 @@ class CardiologyReportTemplateController extends Controller
 
     public function edit($id)
     {
-        $template = CardiologyReportTemplate::findOrFail($id);
+        $template = CardiologyReportTemplate::with('studies')->findOrFail($id);
+
+        $template->item_code_subs = $template->studies->pluck('item_code_sub')->all() ?: [$template->item_code_sub];
+        $template->unsetRelation('studies');
 
         return response()->json([
             'status' => true,
@@ -164,6 +193,8 @@ class CardiologyReportTemplateController extends Controller
     public function update(Request $request, $id, AuditService $auditService)
     {
         $request->validate($this->validationRules());
+
+        $codes = array_values($request->input('item_code_subs'));
 
         DB::beginTransaction();
 
@@ -176,12 +207,14 @@ class CardiologyReportTemplateController extends Controller
             $template->update(array_merge([
 
                 'title' => trim($request->title),
-                'item_code_sub' => $request->item_code_sub,
+                'item_code_sub' => $codes[0],
                 'status' => $request->status,
 
                 'updated_by' => Auth::id(),
 
             ], $this->sanitizedFields($request)));
+
+            $this->syncStudies($template, $codes);
 
             DB::commit();
 
@@ -252,7 +285,7 @@ class CardiologyReportTemplateController extends Controller
 
     public function forStudy($itemCodeSub)
     {
-        $templates = CardiologyReportTemplate::where('item_code_sub', $itemCodeSub)
+        $templates = CardiologyReportTemplate::whereIn('id', CardiologyReportTemplateStudy::where('item_code_sub', $itemCodeSub)->select('template_id'))
             ->where('status', 'ACTIVE')
             ->orderBy('title')
             ->get(array_merge(['id', 'title'], array_keys(CardiologyReportFields::FIELDS)));
@@ -272,11 +305,15 @@ class CardiologyReportTemplateController extends Controller
 
     public function all()
     {
-        $templates = CardiologyReportTemplate::orderBy('item_code_sub')
+        $templates = CardiologyReportTemplate::with('studies')
+            ->orderBy('item_code_sub')
             ->orderBy('title')
             ->get(['id', 'title', 'item_code_sub', 'status']);
 
-        $studyNames = InvoiceItemDetail::whereIn('item_code_sub', $templates->pluck('item_code_sub')->unique())
+        $studyNames = InvoiceItemDetail::whereIn(
+                'item_code_sub',
+                $templates->flatMap(fn ($t) => $t->studies->pluck('item_code_sub')->push($t->item_code_sub))->unique()
+            )
             ->pluck('item_description_sub', 'item_code_sub');
 
         $data = $templates->map(function ($template) use ($studyNames) {
@@ -284,7 +321,10 @@ class CardiologyReportTemplateController extends Controller
             return [
                 'id' => $template->id,
                 'title' => $template->title,
-                'study_name' => $studyNames->get($template->item_code_sub, $template->item_code_sub),
+                'study_name' => ($template->studies->pluck('item_code_sub')->all() ?: [$template->item_code_sub])
+                    ? collect($template->studies->pluck('item_code_sub')->all() ?: [$template->item_code_sub])
+                        ->map(fn ($c) => $studyNames->get($c, $c))->implode(', ')
+                    : '',
                 'status' => $template->status,
             ];
         });

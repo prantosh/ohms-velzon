@@ -163,6 +163,16 @@ function fillEditorsFrom(data) {
     });
 }
 
+function selectedStudies() {
+    return Array.from(document.querySelectorAll('.study-check:checked')).map(el => el.value);
+}
+
+function setSelectedStudies(codes) {
+    document.querySelectorAll('.study-check').forEach(el => {
+        el.checked = codes.includes(el.value);
+    });
+}
+
 function clearEditors() {
     cardioFieldKeys().forEach(key => cardioEditors[key].setData(''));
 }
@@ -198,7 +208,7 @@ document.querySelector('#copy-from-field').addEventListener('change', async func
 
     if (result.status) {
         document.querySelector('#title-field').value = result.data.title;
-        document.querySelector('#item_code_sub-field').value = result.data.item_code_sub;
+        setSelectedStudies(result.data.item_code_subs || [result.data.item_code_sub]);
         fillEditorsFrom(result.data);
         document.querySelector('#status-field').value = result.data.status;
     }
@@ -299,7 +309,7 @@ document.querySelector('.tablelist-form').addEventListener('submit', async funct
         let formData = new FormData();
 
         formData.append('title', document.querySelector('#title-field').value);
-        formData.append('item_code_sub', document.querySelector('#item_code_sub-field').value);
+        selectedStudies().forEach(code => formData.append('item_code_subs[]', code));
         cardioFieldKeys().forEach(key => {
             formData.append(key, cardioEditors[key].getData());
         });
@@ -413,7 +423,7 @@ document.addEventListener('click', async function (e) {
 
         if (result.status) {
             document.querySelector('#title-field').value = result.data.title;
-            document.querySelector('#item_code_sub-field').value = result.data.item_code_sub;
+            setSelectedStudies(result.data.item_code_subs || [result.data.item_code_sub]);
             fillEditorsFrom(result.data);
             document.querySelector('#status-field').value = result.data.status;
         }
@@ -475,3 +485,12 @@ document.getElementById('searchInput').addEventListener('input', function () {
 
 loadTemplates();
 loadCopyFromOptions();
+
+document.getElementById('study-filter').addEventListener('input', function () {
+
+    const term = this.value.trim().toLowerCase();
+
+    document.querySelectorAll('#item_code_subs-field .form-check').forEach(row => {
+        row.style.display = row.textContent.toLowerCase().includes(term) ? '' : 'none';
+    });
+});

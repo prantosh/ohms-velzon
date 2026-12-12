@@ -134,6 +134,16 @@ function usgToEditorHtml(text) {
 
 let usgEditorsReady = initUsgTemplateEditors();
 
+function selectedStudies() {
+    return Array.from(document.querySelectorAll('.study-check:checked')).map(el => el.value);
+}
+
+function setSelectedStudies(codes) {
+    document.querySelectorAll('.study-check').forEach(el => {
+        el.checked = codes.includes(el.value);
+    });
+}
+
 async function loadCopyFromOptions() {
 
     const { result } = await fetchJson('/usg-report-template/all');
@@ -165,7 +175,7 @@ document.querySelector('#copy-from-field').addEventListener('change', async func
 
     if (result.status) {
         document.querySelector('#title-field').value = result.data.title;
-        document.querySelector('#item_code_sub-field').value = result.data.item_code_sub;
+        setSelectedStudies(result.data.item_code_subs || [result.data.item_code_sub]);
         usgEditors.clinical_history.setData(usgToEditorHtml(result.data.clinical_history));
         usgEditors.findings.setData(usgToEditorHtml(result.data.findings));
         usgEditors.impression.setData(usgToEditorHtml(result.data.impression));
@@ -268,7 +278,7 @@ document.querySelector('.tablelist-form').addEventListener('submit', async funct
         let formData = new FormData();
 
         formData.append('title', document.querySelector('#title-field').value);
-        formData.append('item_code_sub', document.querySelector('#item_code_sub-field').value);
+        selectedStudies().forEach(code => formData.append('item_code_subs[]', code));
         formData.append('clinical_history', usgEditors.clinical_history.getData());
         formData.append('findings', usgEditors.findings.getData());
         formData.append('impression', usgEditors.impression.getData());
@@ -384,7 +394,7 @@ document.addEventListener('click', async function (e) {
 
         if (result.status) {
             document.querySelector('#title-field').value = result.data.title;
-            document.querySelector('#item_code_sub-field').value = result.data.item_code_sub;
+            setSelectedStudies(result.data.item_code_subs || [result.data.item_code_sub]);
             usgEditors.clinical_history.setData(usgToEditorHtml(result.data.clinical_history));
             usgEditors.findings.setData(usgToEditorHtml(result.data.findings));
             usgEditors.impression.setData(usgToEditorHtml(result.data.impression));
@@ -448,3 +458,12 @@ document.getElementById('searchInput').addEventListener('input', function () {
 
 loadTemplates();
 loadCopyFromOptions();
+
+document.getElementById('study-filter').addEventListener('input', function () {
+
+    const term = this.value.trim().toLowerCase();
+
+    document.querySelectorAll('#item_code_subs-field .form-check').forEach(row => {
+        row.style.display = row.textContent.toLowerCase().includes(term) ? '' : 'none';
+    });
+});

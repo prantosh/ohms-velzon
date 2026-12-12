@@ -257,16 +257,27 @@
                         <div class="col-md-6 mb-3">
 
                             <label class="form-label">
-                                Study Type
+                                Study Type(s)
                                 <span class="text-danger">*</span>
                             </label>
 
-                            <select id="item_code_sub-field" class="form-select" required>
-                                <option value="">-- Select Study --</option>
+                            <input type="text" id="study-filter" class="form-control form-control-sm mb-1"
+                                   placeholder="Filter studies...">
+                            <div id="item_code_subs-field" class="border rounded p-2" style="max-height:240px;overflow-y:auto;">
                                 @foreach($studies as $study)
-                                <option value="{{ $study->item_code_sub }}">{{ $study->item_description_sub }}</option>
+                                <div class="form-check">
+                                    <input class="form-check-input study-check"
+                                           type="checkbox"
+                                           name="item_code_subs[]"
+                                           id="study-{{ $study->item_code_sub }}"
+                                           value="{{ $study->item_code_sub }}">
+                                    <label class="form-check-label" for="study-{{ $study->item_code_sub }}">
+                                        {{ $study->item_description_sub }}
+                                    </label>
+                                </div>
                                 @endforeach
-                            </select>
+                            </div>
+                            <small class="text-muted">Select every study this template applies to.</small>
 
                         </div>
 
