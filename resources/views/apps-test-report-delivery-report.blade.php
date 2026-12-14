@@ -246,6 +246,7 @@
                                         <th>Invoice Date</th>
                                         <th>Patient</th>
                                         <th>Mobile Number</th>
+                                        <th>Test(s)</th>
                                         <th>Payment Status</th>
                                         <th class="text-end">Due</th>
                                         <th>In-House Status</th>

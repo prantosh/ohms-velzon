@@ -248,7 +248,7 @@ async function loadUndeliveredReports(page = 1) {
     document.querySelector('#undeliveredCount').innerText = result.pagination.total;
 
     if (!result.data.length) {
-        tbody.innerHTML = '<tr><td colspan="9" class="text-center text-muted py-4">No undelivered reports found.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="10" class="text-center text-muted py-4">No undelivered reports found.</td></tr>';
         return;
     }
 
@@ -310,6 +310,7 @@ async function loadUndeliveredReports(page = 1) {
                 <td>${escapeHtml(row.invoice_date ?? '-')}</td>
                 <td>${escapeHtml(row.patient_name ?? '-')}</td>
                 <td>${escapeHtml(row.patient_mobile_no ?? '-')}</td>
+                <td style="min-width:200px">${(row.test_descriptions || []).map(d => escapeHtml(d)).join('<br>') || '-'}</td>
                 <td>${paymentStatusBadge(row.payment_status)}</td>
                 <td class="text-end">${row.due_amount.toFixed(2)}</td>
                 <td>${inHouseStatusBadge(row)}</td>

@@ -209,8 +209,20 @@ class TestReportDeliveryReportController extends Controller
 
         $xrayUrls = XrayReportUpload::viewUrlsFor($invoices->getCollection());
 
-        $rows = $invoices->getCollection()->map(function ($invoice) use ($xrayUrls) {
-            return $this->toUndeliveredRow($invoice, $xrayUrls);
+        $descriptions = \Illuminate\Support\Facades\DB::table('invoice_details')
+            ->whereIn('invoice_no', $invoices->getCollection()->pluck('invoice_no'))
+            ->whereNotNull('item_description')
+            ->where('item_description', '!=', '')
+            ->orderBy('line_no')
+            ->orderBy('id')
+            ->get(['invoice_no', 'item_description'])
+            ->groupBy('invoice_no');
+
+        $rows = $invoices->getCollection()->map(function ($invoice) use ($xrayUrls, $descriptions) {
+            $row = $this->toUndeliveredRow($invoice, $xrayUrls);
+            $row['test_descriptions'] = ($descriptions[$invoice->invoice_no] ?? collect())
+                ->pluck('item_description')->values()->all();
+            return $row;
         });
 
         $protectedUsers = $this->identityGuard->protectedUsersForMobiles($rows->pluck('patient_mobile_no'));
