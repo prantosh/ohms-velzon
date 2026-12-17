@@ -215,20 +215,31 @@ class DoctorAppointmentController extends Controller
     {
         $request->validate([
             'doctor_id' => 'required|exists:doctors,id',
-            'assignments' => 'required|array|min:1',
+            'assignments' => 'required_without:cancellations|array',
+            'cancellations' => 'required_without:assignments|array',
+            'cancellations.*' => 'integer|exists:doctor_appointments,id',
             'assignments.*.appointment_id' => 'required|integer|exists:doctor_appointments,id',
             'assignments.*.new_date' => 'required|date',
             'assignments.*.new_time' => 'required',
             'assignments.*.new_session_id' => 'required|integer|exists:doctor_schedule_sessions,id',
         ]);
 
-        $result = $this->reassignmentService->commitReassignments($request->assignments, Auth::id());
+        $result = $this->reassignmentService->commitReassignments($request->input('assignments', []), Auth::id());
         $notifiedCount = $this->reassignmentService->notifyPatients($result['committed']);
+
+        $cancelResult = $this->reassignmentService->cancelAppointments($request->input('cancellations', []), Auth::id());
+        $cancelNotified = $this->reassignmentService->notifyCancelledPatients($cancelResult['committed']);
 
         $message = count($result['committed']) . ' appointment(s) reassigned, ' . $notifiedCount . ' patient(s) notified via WhatsApp.';
 
+        if (!empty($cancelResult['committed']) || $request->filled('cancellations')) {
+            $message .= ' ' . count($cancelResult['committed']) . ' appointment(s) cancelled, ' . $cancelNotified . ' patient(s) notified via WhatsApp.';
+        }
+
+        $result['failed'] = array_merge($result['failed'], $cancelResult['failed']);
+
         if (!empty($result['failed'])) {
-            $message .= ' ' . count($result['failed']) . ' could not be reassigned.';
+            $message .= ' ' . count($result['failed']) . ' could not be processed.';
         }
 
         return response()->json([

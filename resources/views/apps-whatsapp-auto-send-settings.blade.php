@@ -109,6 +109,9 @@
                                         @case('DOCTOR_APPOINTMENT_REASSIGNED')
                                             <small class="text-muted d-block">Sent to affected patients when their appointment is bulk-reassigned to a new date after a doctor blackout/leave.</small>
                                             @break
+                                        @case('DOCTOR_APPOINTMENT_CANCELLED')
+                                            <small class="text-muted d-block">Sent to patients whose appointment is cancelled from the blackout/leave review screen instead of being reassigned.</small>
+                                            @break
                                     @endswitch
                                 </td>
                                 <td class="text-center">

@@ -319,6 +319,11 @@
                                         <a href="{{ route('doctor-appointments.index') }}" class="nav-link">@lang('translation.doctorappointments')</a>
                                         </li>
                             @endif
+                            @if(is_null($allowedPages) || in_array('doctor-booking-dashboard', $allowedPages))
+                            <li class="nav-item">
+                                        <a href="{{ route('doctor-booking-dashboard.index') }}" class="nav-link">@lang('translation.doctorbookingdashboard')</a>
+                                        </li>
+                            @endif
                             @if(is_null($allowedPages) || in_array('doctor-appointment-calendar', $allowedPages))
                             <li class="nav-item">
                                         <a href="{{ route('doctor-schedule.calendar') }}" class="nav-link">@lang('translation.doctorcalender')</a>

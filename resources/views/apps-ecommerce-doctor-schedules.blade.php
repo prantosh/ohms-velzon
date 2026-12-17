@@ -547,6 +547,10 @@
                         Needs manual pick: <strong id="reassignCountManual">0</strong>
                     </div>
 
+                    <div class="alert alert-danger py-1 px-3 mb-0">
+                        To cancel: <strong id="reassignCountCancel">0</strong>
+                    </div>
+
                 </div>
 
                 <div class="table-responsive">
@@ -557,6 +561,7 @@
                             <tr>
                                 <th>Patient</th>
                                 <th>Current</th>
+                                <th width="150">Action</th>
                                 <th width="160">New Date</th>
                                 <th width="220">New Slot</th>
                                 <th width="90">Status</th>

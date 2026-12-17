@@ -138,6 +138,7 @@ return [
     "doctor" => "Doctor",
     "doctorspecialisation" => "Doctor Specialisation",
 
+    "doctorbookingdashboard" => "Doctor Booking Dashboard",
     "doctorcalender" => "Doctor Appointment Calender",
 
     "appointment" => "Appointment",

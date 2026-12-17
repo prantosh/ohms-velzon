@@ -7,6 +7,7 @@ use App\Http\Controllers\DoctorController;
 use App\Http\Controllers\DoctorScheduleController;
 use App\Http\Controllers\DoctorScheduleExceptionController;
 use App\Http\Controllers\DoctorAppointmentController;
+use App\Http\Controllers\DoctorBookingDashboardController;
 use App\Http\Controllers\PublicAppointmentController;
 use App\Http\Controllers\DoctorVisitInvoiceController;
 use App\Http\Controllers\DiagnosticInvoiceController;
@@ -1786,6 +1787,9 @@ Route::prefix('whatsapp-auto-send-settings')->group(function () {
         ->name('whatsapp-auto-send-settings.toggle');
 
 });
+
+Route::get('/doctor-booking-dashboard', [DoctorBookingDashboardController::class, 'index'])
+    ->name('doctor-booking-dashboard.index');
 
 Route::prefix('doctor-consultation-list')->group(function () {
 

@@ -20,6 +20,7 @@ return [
     'test-report-dashboard' => 'Diagnostic Test Report Dashboard',
     'doctor-appointment-calendar' => 'Doctor Appointment Calendar',
     'doctor-appointments' => 'Doctor Appointments',
+    'doctor-booking-dashboard' => 'Doctor Booking Dashboard',
     'doctor-unavailable-dates' => 'Doctor Unavailable Dates',
     'doctor-consultation-list' => 'Doctor Consultation List',
     'doctor-master' => 'Doctor Master',

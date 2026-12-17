@@ -187,6 +187,135 @@ class AppointmentReassignmentService
     }
 
     /**
+     * Cancels Booked appointments (chosen instead of reassigning in the
+     * blackout review screen). Same guards as a reassignment: must still be
+     * Booked and must not already have an invoice.
+     *
+     * @param array<int> $appointmentIds
+     * @return array{committed: array, failed: array}
+     */
+    public function cancelAppointments(array $appointmentIds, ?int $updatedBy): array
+    {
+        $committed = [];
+        $failed = [];
+
+        foreach ($appointmentIds as $id) {
+
+            $appointment = DoctorAppointment::find($id);
+
+            if (!$appointment || $appointment->appointment_status !== 'Booked') {
+                $failed[] = ['appointment_id' => $id, 'reason' => 'Appointment no longer booked or not found.'];
+                continue;
+            }
+
+            if (Invoice::where('appointment_id', $appointment->id)->exists()) {
+                $failed[] = ['appointment_id' => $id, 'reason' => 'This appointment already has an invoice -- cancel it manually.'];
+                continue;
+            }
+
+            $oldData = $appointment->only($appointment->getFillable());
+
+            $appointment->update([
+                'appointment_status' => 'Cancelled',
+                'updated_by' => $updatedBy,
+            ]);
+
+            $this->auditService->logUpdate(
+                self::APPOINTMENT_MODULE_CODE,
+                $appointment,
+                $oldData,
+                $appointment->only($appointment->getFillable()),
+                'Appointment cancelled due to doctor blackout date'
+            );
+
+            $committed[] = [
+                'appointment_no' => $appointment->appointment_no,
+                'patient_name' => $appointment->patient_name,
+                'patient_mobile_no' => $appointment->patient_mobile_no,
+                'doctor_id' => $appointment->doctor_id,
+                'old_date' => $appointment->appointment_date,
+                'old_time' => Carbon::parse($appointment->appointment_time)->format('h:i A'),
+            ];
+        }
+
+        return ['committed' => $committed, 'failed' => $failed];
+    }
+
+    /**
+     * WhatsApp the patients whose appointment was cancelled. Needs the WATI
+     * template named by WATI_TEMPLATE_APPT_CANCELLED (default
+     * doctor_appointment_cancelled) to exist and be approved, with
+     * placeholders: first_name, doctor_name, visit_date, visit_time.
+     */
+    public function notifyCancelledPatients(array $cancelledQueue): int
+    {
+        $notified = 0;
+        $doctorsCache = [];
+        $type = 'DOCTOR_APPOINTMENT_CANCELLED';
+        $template = env('WATI_TEMPLATE_APPT_CANCELLED', 'doctor_appointment_cancelled');
+
+        foreach ($cancelledQueue as $item) {
+
+            if (!array_key_exists($item['doctor_id'], $doctorsCache)) {
+                $doctorsCache[$item['doctor_id']] = Doctor::find($item['doctor_id']);
+            }
+
+            $doctor = $doctorsCache[$item['doctor_id']];
+
+            if (!WhatsappAutoSendSetting::isEnabled($type)) {
+                WhatsappAutoSendSetting::logSkipped(
+                    $type, $item['appointment_no'], $item['patient_mobile_no'], $item['patient_name']
+                );
+                continue;
+            }
+
+            $mobile = '91' . preg_replace('/\D/', '', $item['patient_mobile_no']);
+            $sent = false;
+            $responseBody = null;
+
+            try {
+
+                $response = $this->wati->sendTemplateMessage(
+                    $mobile,
+                    $template,
+                    $template . '_notify',
+                    [
+                        ['name' => 'first_name', 'value' => $item['patient_name']],
+                        ['name' => 'doctor_name', 'value' => preg_replace('/^dr\.?\s+/i', '', optional($doctor)->doctor_name ?? '')],
+                        ['name' => 'visit_date', 'value' => Carbon::parse($item['old_date'])->format('d-m-Y')],
+                        ['name' => 'visit_time', 'value' => $item['old_time']],
+                    ]
+                );
+
+                $sent = is_array($response) && ($response['result'] ?? false) === true;
+                $responseBody = json_encode($response);
+
+            } catch (\Exception $e) {
+
+                Log::error('Doctor Appointment Cancellation WhatsApp Failed: ' . $e->getMessage());
+                $responseBody = $e->getMessage();
+            }
+
+            DB::table('whatsapp_message_logs')->insert([
+                'invoice_no' => $item['appointment_no'],
+                'mobile_no' => $item['patient_mobile_no'],
+                'patient_name' => $item['patient_name'],
+                'message_type' => $type,
+                'status' => $sent ? 'SENT' : 'FAILED',
+                'response' => $responseBody,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+            if ($sent) {
+                $notified++;
+            }
+        }
+
+        return $notified;
+    }
+
+    /**
      * Mirrors AppointmentBookingService::createWithRetry()'s token/appointment_no
      * numbering + retry-on-23000 pattern, but for an UPDATE of an existing row
      * rather than an insert -- doc_appts_doctor_date_token_unique applies on

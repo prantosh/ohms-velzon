@@ -754,6 +754,12 @@ function reassignRowHtml(row) {
             </td>
             <td>${row.old_date}<br><span class="text-muted small">${row.old_time_display}</span></td>
             <td>
+                <select class="form-select form-select-sm reassignActionSelect">
+                    <option value="reassign" selected>Reassign</option>
+                    <option value="cancel">Cancel appointment</option>
+                </select>
+            </td>
+            <td>
                 <input type="date" class="form-control form-control-sm reassignDateInput" value="${row.new_date || ''}">
             </td>
             <td>
@@ -769,17 +775,20 @@ function reassignRowHtml(row) {
 function renderReassignSummary() {
 
     let total = reassignQueue.length;
-    let suggested = reassignQueue.filter(r => r.new_date && r.new_time && r.new_session_id).length;
+    let cancelled = reassignQueue.filter(r => r.action === 'cancel').length;
+    let suggested = reassignQueue.filter(r => r.action !== 'cancel' && r.new_date && r.new_time && r.new_session_id).length;
 
     $('#reassignCountTotal').text(total);
     $('#reassignCountSuggested').text(suggested);
-    $('#reassignCountManual').text(total - suggested);
+    $('#reassignCountManual').text(total - cancelled - suggested);
+    $('#reassignCountCancel').text(cancelled);
 }
 
 function openReassignModal(affectedAppointments) {
 
     reassignQueue = affectedAppointments.map(function (row) {
         return Object.assign({}, row, {
+            action: 'reassign',
             new_date: row.suggested_date,
             new_time: row.suggested_time,
             new_session_id: row.suggested_session_id
@@ -797,6 +806,28 @@ function openReassignModal(affectedAppointments) {
         document.getElementById('reassignModal')
     ).show();
 }
+
+$(document).on('change', '.reassignActionSelect', function () {
+
+    let row = $(this).closest('tr');
+    let queueItem = reassignQueue.find(r => r.appointment_id === row.data('appointment-id'));
+    if (!queueItem) return;
+
+    let isCancel = $(this).val() === 'cancel';
+    queueItem.action = isCancel ? 'cancel' : 'reassign';
+
+    row.find('.reassignDateInput, .reassignSlotSelect').prop('disabled', isCancel);
+    row.toggleClass('table-danger', isCancel);
+
+    row.find('.reassignStatusCell').html(
+        isCancel
+            ? '<span class="badge bg-danger">Will cancel</span>'
+            : (queueItem.new_date && queueItem.new_time && queueItem.new_session_id
+                ? '<span class="badge bg-success">Suggested</span>'
+                : '<span class="badge bg-warning text-dark">Needs pick</span>')
+    );
+    renderReassignSummary();
+});
 
 $(document).on('change', '.reassignDateInput', function () {
 
@@ -899,14 +930,15 @@ $(document).on('change', '.reassignSlotSelect', function () {
 
 $(document).on('click', '#confirmReassignBtn', function () {
 
-    let ready = reassignQueue.filter(r => r.new_date && r.new_time && r.new_session_id);
-    let skipped = reassignQueue.filter(r => !(r.new_date && r.new_time && r.new_session_id));
+    let toCancel = reassignQueue.filter(r => r.action === 'cancel');
+    let ready = reassignQueue.filter(r => r.action !== 'cancel' && r.new_date && r.new_time && r.new_session_id);
+    let skipped = reassignQueue.filter(r => r.action !== 'cancel' && !(r.new_date && r.new_time && r.new_session_id));
 
-    if (!ready.length) {
+    if (!ready.length && !toCancel.length) {
         Swal.fire({
             icon: 'warning',
-            title: 'Nothing to reassign',
-            text: 'Pick a date and slot for at least one appointment first.'
+            title: 'Nothing to do',
+            text: 'Pick a date and slot, or choose Cancel appointment, for at least one row first.'
         });
         return;
     }
@@ -937,6 +969,7 @@ $(document).on('click', '#confirmReassignBtn', function () {
                         new_session_id: r.new_session_id
                     };
                 }),
+                cancellations: toCancel.map(r => r.appointment_id),
                 _token: $('meta[name="csrf-token"]').attr('content')
             },
             success: function (response) {

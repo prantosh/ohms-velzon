@@ -19,7 +19,7 @@ class WhatsappMessageTypeRegistry
     public const TYPE_ORDER = [
         'DOCTOR_VISIT_INVOICE', 'INVOICE', 'TEST_REPORT', 'APPOINTMENT',
         'OTP_APPOINTMENT_BOOKING', 'OTP_FORGOT_PASSWORD', 'OTP',
-        'DOCTOR_APPOINTMENT_REASSIGNED', 'DOCTOR_SCHEDULE_CHANGE',
+        'DOCTOR_APPOINTMENT_REASSIGNED', 'DOCTOR_APPOINTMENT_CANCELLED', 'DOCTOR_SCHEDULE_CHANGE',
         'NON_PATHOLOGY_REPORT', 'USG_REPORT', 'CARDIOLOGY_REPORT', 'XRAY_REPORT',
     ];
 
@@ -37,6 +37,7 @@ class WhatsappMessageTypeRegistry
         'OTP_APPOINTMENT_BOOKING' => 'Appointment Booking OTP',
         'OTP_FORGOT_PASSWORD' => 'Password Reset OTP',
         'DOCTOR_APPOINTMENT_REASSIGNED' => 'Appointment Reassigned (Blackout)',
+        'DOCTOR_APPOINTMENT_CANCELLED' => 'Appointment Cancelled (Blackout)',
         'DOCTOR_SCHEDULE_CHANGE' => 'Doctor Schedule Change',
         'NON_PATHOLOGY_REPORT' => 'Non-Pathology Report',
         'USG_REPORT' => 'USG Report',
