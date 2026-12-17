@@ -255,6 +255,25 @@ class DoctorPayableByUserController extends Controller
     }
 
     /**
+     * Same pending balance as pendingBalanceForUser(), split by the date the
+     * money was COLLECTED (final RECEIVED transaction), not the invoice date.
+     * Returns [['date' => 'Y-m-d', 'amount' => float], ...] oldest first.
+     */
+    public function pendingBalanceByCollectionDateForUser($userId): array
+    {
+        return $this->pendingBaseQuery($userId, false)
+            ->selectRaw('DATE(fc.final_collected_at) as collected_on')
+            ->selectRaw('SUM(doctor_payables.payable_amount - doctor_payables.paid_amount) as amount')
+            ->groupBy('collected_on')
+            ->orderBy('collected_on')
+            ->get()
+            ->map(fn ($r) => ['date' => $r->collected_on, 'amount' => round((float) $r->amount, 2)])
+            ->filter(fn ($r) => $r['amount'] > 0)
+            ->values()
+            ->all();
+    }
+
+    /**
      * The Settled base query (join + user filter), shared by buildDashboard()
      * and dailySummary() -- date/range scoping is applied by each caller on
      * top of this.
@@ -481,7 +500,7 @@ class DoctorPayableByUserController extends Controller
     private function finalCollectorSubquery()
     {
         $ranked = DB::table('daily_transactions')
-            ->select('invoice_reference', 'operator_id')
+            ->select('invoice_reference', 'operator_id', 'created_at')
             ->selectRaw('ROW_NUMBER() OVER (PARTITION BY invoice_reference ORDER BY created_at DESC) as rn')
             ->where('transaction_type', 'RECEIVED')
             ->where('status', '!=', 'CANCELLED')
@@ -490,7 +509,7 @@ class DoctorPayableByUserController extends Controller
         return DB::query()
             ->fromSub($ranked, 'ranked')
             ->where('rn', 1)
-            ->select('invoice_reference', 'operator_id as final_collector_id');
+            ->select('invoice_reference', 'operator_id as final_collector_id', 'created_at as final_collected_at');
     }
 
     /**

@@ -288,6 +288,7 @@ class HomeController extends Controller
                     'cash_in_hand' => DB::table('users')->where('id', $userId)->value('cash_in_hand') ?? 0,
                     'non_cash_collection' => $this->nonCashCollectionForUser((int) $userId, $today),
                     'doctor_payable_pending' => app(\App\Http\Controllers\DoctorPayableByUserController::class)->pendingBalanceForUser($userId),
+                    'doctor_payable_by_date' => app(\App\Http\Controllers\DoctorPayableByUserController::class)->pendingBalanceByCollectionDateForUser($userId),
                 ];
             })->values();
 
@@ -306,6 +307,9 @@ class HomeController extends Controller
                     'cash_in_hand' => $allUserInvoiceSummaries->sum('cash_in_hand'),
                     'non_cash_collection' => $allUserInvoiceSummaries->sum('non_cash_collection'),
                     'doctor_payable_pending' => $allUserInvoiceSummaries->sum('doctor_payable_pending'),
+                    'doctor_payable_by_date' => $allUserInvoiceSummaries->pluck('doctor_payable_by_date')->flatten(1)
+                        ->groupBy('date')->map(fn ($g, $d) => ['date' => $d, 'amount' => round($g->sum('amount'), 2)])
+                        ->sortKeys()->values()->all(),
                     'employee_count' => $allUserInvoiceSummaries->count(),
                 ];
             }
@@ -456,6 +460,10 @@ class HomeController extends Controller
         $cashInHand = DB::table('users')->where('id', Auth::id())->value('cash_in_hand') ?? 0;
         $nonCashCollection = $this->nonCashCollectionForUser((int) Auth::id(), $today);
 
+        $doctorPayableByDate = $isAdmin
+            ? []
+            : app(\App\Http\Controllers\DoctorPayableByUserController::class)->pendingBalanceByCollectionDateForUser(Auth::id());
+
         $doctorPayablePending = $isAdmin
             ? 0
             : app(\App\Http\Controllers\DoctorPayableByUserController::class)->pendingBalanceForUser(Auth::id());
@@ -480,6 +488,7 @@ class HomeController extends Controller
                 'cashInHand',
                 'nonCashCollection',
                 'doctorPayablePending',
+                'doctorPayableByDate',
                 'todayCollection',
                 'pendingDue',
                 'doctorAppointments',

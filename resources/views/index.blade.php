@@ -143,7 +143,8 @@
                 <div class="fw-bold text-danger">
                     ₹ {{ number_format($allEmployeesSummary['doctor_payable_pending'], 0) }}
                 </div>
-                <small class="text-muted">Pending Payable To Doctor</small>
+                <small class="text-muted">Total Pending Payable To Doctor (all dates)</small>
+@include('partials.doctor-payable-by-date', ['rows' => $allEmployeesSummary['doctor_payable_by_date']])
             </div>
 
             <div class="ms-4 text-end">
@@ -187,7 +188,8 @@
                 <div class="fw-bold text-danger">
                     ₹ {{ number_format($userSummary['doctor_payable_pending'], 0) }}
                 </div>
-                <small class="text-muted">Pending Payable To Doctor</small>
+                <small class="text-muted">Total Pending Payable To Doctor (all dates)</small>
+@include('partials.doctor-payable-by-date', ['rows' => $userSummary['doctor_payable_by_date']])
             </div>
 
             <div class="ms-4 text-end">
@@ -240,7 +242,8 @@
             <div class="fw-bold text-danger">
                 ₹ {{ number_format($doctorPayablePending, 0) }}
             </div>
-            <small class="text-muted">Pending Payable To Doctor</small>
+            <small class="text-muted">Total Pending Payable To Doctor (all dates)</small>
+@include('partials.doctor-payable-by-date', ['rows' => $doctorPayableByDate])
         </div>
 
         <div class="ms-4 text-end">
