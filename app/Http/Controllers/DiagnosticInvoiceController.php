@@ -29,6 +29,7 @@ class DiagnosticInvoiceController extends Controller
 {
     private const MODULE_CODE = 'DIAGNOSTIC_INVOICE';
     private const PATIENT_MODULE_CODE = 'PATIENT';
+    private const PAYMENT_REENTRY_REMARK = 'Diagnostic Payment Re-entry';
 
     /**
      * Above this many billable test rows, the invoice PDF falls back to
@@ -169,12 +170,15 @@ class DiagnosticInvoiceController extends Controller
                 )
                 ->get();
 
+        $allowPaymentReentry = $this->canReenterInitialPayment($invoice);
+
         return view(
             'apps-diagnostic-invoice-edit',
             compact(
                 'invoice',
                 'categories',
-                'tests'
+                'tests',
+                'allowPaymentReentry'
             )
         );
     }
@@ -2242,6 +2246,30 @@ class DiagnosticInvoiceController extends Controller
         }
     }
 
+    /**
+     * After an Admin marks a payment failed, a NON-PATHOLOGY invoice is back to
+     * "nothing paid" but the normal due-payment rule would force the full due
+     * amount in one go. This lets the operator re-enter the initial payment
+     * with any amount up to the due, exactly ONCE per invoice (tracked by the
+     * re-entry daily_transactions row, which survives a later mark-failed).
+     */
+    private function canReenterInitialPayment(Invoice $invoice): bool
+    {
+        if ($invoice->invoice_category === 'PATHOLOGY'
+            || $invoice->cancelled === 'Y'
+            || empty($invoice->payment_failed_at)
+            || (float) $invoice->paid_amount > 0
+            || (int) $invoice->payment_edit_count !== 0
+            || (float) $invoice->due_amount <= 0) {
+            return false;
+        }
+
+        return !DB::table('daily_transactions')
+            ->where('invoice_reference', $invoice->invoice_no)
+            ->where('remarks', 'like', self::PAYMENT_REENTRY_REMARK . '%')
+            ->exists();
+    }
+
     private function updateDuePayment(Request $request, $id, AuditService $auditService)
     {
         DB::beginTransaction();
@@ -2596,6 +2624,8 @@ class DiagnosticInvoiceController extends Controller
  |--------------------------------------------------------------------------
  */
 
+            $isReentry = $this->canReenterInitialPayment($invoice);
+
             if ($isPathology) {
 
                 /*
@@ -2672,26 +2702,51 @@ class DiagnosticInvoiceController extends Controller
                     ]);
                 }
 
-                if ($additionalPaid != $invoice->due_amount) {
+                if ($isReentry) {
 
-                    return response()->json([
-                        'status' => false,
-                        'message' =>
-                            'Payment must clear entire due amount'
-                    ]);
+                    // Recorded as the INITIAL payment (not Phase 1) so
+                    // payment_edit_count stays 0 and the one remaining
+                    // due-payment slot is still free for the balance.
+                    if ($additionalPaid > $invoice->due_amount) {
+
+                        return response()->json([
+                            'status' => false,
+                            'message' =>
+                                'Payment cannot exceed due amount'
+                        ]);
+                    }
+
+                    $invoice->payment_mode_initial = $request->payment_mode ?: $invoice->payment_mode_initial;
+
+                    $this->allocatePaymentToInvoiceItems(
+                        $invoice->invoice_no,
+                        $additionalPaid,
+                        'INITIAL'
+                    );
+
+                } else {
+
+                    if ($additionalPaid != $invoice->due_amount) {
+
+                        return response()->json([
+                            'status' => false,
+                            'message' =>
+                                'Payment must clear entire due amount'
+                        ]);
+                    }
+
+                    $invoice->paid_amount_1 = $additionalPaid;
+                    $invoice->paid_date_1 = now();
+                    $invoice->payment_mode_1 = $request->payment_mode ?: $invoice->payment_mode;
+
+                    $this->allocatePaymentToInvoiceItems(
+                        $invoice->invoice_no,
+                        $additionalPaid,
+                        'PHASE1'
+                    );
+
+                    $invoice->payment_edit_count = 1;
                 }
-
-                $invoice->paid_amount_1 = $additionalPaid;
-                $invoice->paid_date_1 = now();
-                $invoice->payment_mode_1 = $request->payment_mode ?: $invoice->payment_mode;
-
-                $this->allocatePaymentToInvoiceItems(
-                    $invoice->invoice_no,
-                    $additionalPaid,
-                    'PHASE1'
-                );
-
-                $invoice->payment_edit_count = 1;
             }
 
             /*
@@ -2779,9 +2834,11 @@ class DiagnosticInvoiceController extends Controller
                     $request->payment_reference,
 
                 'remarks' =>
-                    ($invoice->payment_edit_count == 1
-                        ? 'Diagnostic Due Payment - Phase 1'
-                        : 'Diagnostic Due Payment - Phase 2')
+                    ($isReentry
+                        ? self::PAYMENT_REENTRY_REMARK
+                        : ($invoice->payment_edit_count == 1
+                            ? 'Diagnostic Due Payment - Phase 1'
+                            : 'Diagnostic Due Payment - Phase 2'))
                     . ($request->filled('remarks')
                         ? ' - ' . $request->remarks
                         : ''),

@@ -1057,6 +1057,8 @@ Pay Rest Payment
 
 window.editMode = true;
 
+window.allowPaymentReentry = @json($allowPaymentReentry ?? false);
+
 window.invoiceId =
     "{{ $invoice->id }}";
 

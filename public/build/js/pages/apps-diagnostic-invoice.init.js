@@ -3424,6 +3424,7 @@ $(document).on(
 
             if (
                 !window.isPathology &&
+                !window.allowPaymentReentry &&
                 paymentEditCount === 0 &&
                 additionalPaid !== dueAmount
             ) {
