@@ -462,6 +462,25 @@ Route::prefix('diagnostic-invoice')->group(function () {
         '/{id}/mark-payment-failed',
         [DiagnosticInvoiceController::class, 'markPaymentFailed']
     )->name('diagnostic-invoice.mark-payment-failed');
+    Route::post(
+        '/{id}/discount-permission',
+        [DiagnosticInvoiceController::class, 'grantDiscountPermission']
+    )->name('diagnostic-invoice.discount-permission.grant');
+
+    Route::post(
+        '/{id}/discount-permission/revoke',
+        [DiagnosticInvoiceController::class, 'revokeDiscountPermission']
+    )->name('diagnostic-invoice.discount-permission.revoke');
+
+    Route::get(
+        '/{id}/discount-lines',
+        [DiagnosticInvoiceController::class, 'discountLines']
+    )->name('diagnostic-invoice.discount-lines');
+
+    Route::post(
+        '/{id}/discount-lines',
+        [DiagnosticInvoiceController::class, 'saveDiscountLines']
+    )->name('diagnostic-invoice.discount-lines.save');
 
     Route::get(
         '/tests/{itemCode}',

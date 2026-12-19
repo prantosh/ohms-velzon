@@ -370,6 +370,25 @@ function loadInvoices() {
                                 </button>
                                 ` : ''}
 
+                                ${row.discount_edit_open ? `
+                                <button
+                                    class="btn btn-primary btn-sm editDiscountBtn"
+                                    data-id="${row.id}"
+                                    title="Add / Modify Discount">
+                                    <i class="ri-percent-line"></i>
+                                </button>
+                                ` : ''}
+
+                                ${window.isAdminUser && row.can_grant_discount_edit ? `
+                                <button
+                                    class="btn btn-secondary btn-sm grantDiscountBtn"
+                                    data-id="${row.id}"
+                                    data-invoice="${escapeHtml(row.invoice_no ?? '')}"
+                                    title="Allow discount to be added / modified">
+                                    <i class="ri-lock-unlock-line"></i>
+                                </button>
+                                ` : ''}
+
                                 <a
                                     href="/diagnostic-invoice/print/${row.id}"
                                     target="_blank"
@@ -558,6 +577,172 @@ $(document).on(
         });
     }
 );
+
+// ---------------------------------------------------------------------------
+// Post-report discount (see DiagnosticInvoiceController "POST-REPORT DISCOUNT
+// EDITING"). Admin only UNLOCKS an invoice; once unlocked the list shows a
+// discount icon and any user edits the per-item discounts there.
+// ---------------------------------------------------------------------------
+$(document).on('click', '.grantDiscountBtn', function () {
+
+    let id = $(this).data('id');
+    let invoiceNo = $(this).data('invoice');
+
+    Swal.fire({
+        icon: 'question',
+        title: 'Allow discount change?',
+        html: 'Lets a user add or modify the item-wise discount on <strong>' + invoiceNo +
+            '</strong>, even though the report is already confirmed. You are not setting the discount; the user will. ' +
+            'The permission is used up when they save.',
+        input: 'textarea',
+        inputLabel: 'Reason',
+        inputPlaceholder: 'Why is a discount being allowed now?',
+        inputValidator: (v) => (!v || !v.trim()) ? 'Please enter a reason.' : undefined,
+        showCancelButton: true,
+        confirmButtonText: 'Allow'
+    }).then((result) => {
+
+        if (!result.isConfirmed) {
+            return;
+        }
+
+        $.post('/diagnostic-invoice/' + id + '/discount-permission', {
+            _token: $('meta[name="csrf-token"]').attr('content'),
+            reason: result.value
+        }).done(function (r) {
+            Swal.fire({ icon: 'success', title: 'Allowed', text: r.message, timer: 2200, showConfirmButton: false });
+            loadInvoices();
+        }).fail(function (xhr) {
+            Swal.fire({ icon: 'error', title: 'Error', text: xhr.responseJSON?.message || 'Unable to allow discount change.' });
+        });
+    });
+});
+
+$(document).on('click', '.editDiscountBtn', function () {
+
+    let id = $(this).data('id');
+    let csrf = $('meta[name="csrf-token"]').attr('content');
+    let fmt = (n) => (parseFloat(n) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    let esc = (t) => $('<div>').text(t == null ? '' : t).html();
+    let r10 = (v) => Math.round(v / 10) * 10;
+
+    $.get('/diagnostic-invoice/' + id + '/discount-lines').done(function (info) {
+
+        if (!info.lines.length) {
+            Swal.fire({ icon: 'info', title: 'Nothing to discount', text: 'This invoice has no items whose discount can be changed.' });
+            return;
+        }
+
+        // Same formula as DiagnosticInvoiceController::lineAmountFor().
+        let netOf = function (l, pct, flat) {
+            let std = r10(l.rate * l.standard_discount / 100);
+            let add = r10(l.rate * pct / 100);
+            let natural = r10(Math.max(0, l.rate - std - add - flat));
+            return { natural: natural, amount: Math.max(0, natural - l.doctor_waived) };
+        };
+
+        let rowsHtml = info.lines.map(function (l) {
+            return '<tr data-line="' + l.id + '">' +
+                '<td class="text-start">' + esc(l.name) + '</td>' +
+                '<td class="text-end">' + fmt(l.rate) + '</td>' +
+                '<td class="text-end">' + fmt(l.standard_discount) + '%</td>' +
+                '<td><input type="number" min="0" max="100" step="0.01" class="form-control form-control-sm ld-pct" value="' + l.additional_discount_percent + '"></td>' +
+                '<td><input type="number" min="0" step="0.01" class="form-control form-control-sm ld-flat" value="' + l.additional_discount_amount + '"></td>' +
+                '<td class="text-end ld-net">' + fmt(l.amount) + '</td>' +
+                '</tr>';
+        }).join('');
+
+        let recalc = function () {
+            let delta = 0, bad = false;
+            $('#ld-table tbody tr').each(function () {
+                let l = info.lines.find(x => x.id == $(this).data('line'));
+                let pct = parseFloat($(this).find('.ld-pct').val()) || 0;
+                let flat = parseFloat($(this).find('.ld-flat').val()) || 0;
+                let n = netOf(l, pct, flat);
+                let tooHigh = !l.doctor_fully_waived && l.doctor_fee > 0 && n.natural < l.doctor_fee;
+                $(this).find('.ld-net').text(fmt(n.amount)).toggleClass('text-danger', tooHigh);
+                if (tooHigh) { bad = true; }
+                delta += l.amount - n.amount;
+            });
+            let newDue = info.due_amount - delta;
+            let msg = 'Net change in bill: <strong>' + (delta >= 0 ? '-' : '+') + '&#8377;' + fmt(Math.abs(delta)) +
+                '</strong> &rarr; new total &#8377;' + fmt(info.total_amount - delta) + ', balance due &#8377;' + fmt(newDue);
+            if (newDue < -0.001) { msg += '<br><span class="text-danger">More than the balance still due.</span>'; }
+            if (bad) { msg += '<br><span class="text-danger">A line (red) cannot go below the doctor\'s fixed payable.</span>'; }
+            $('#ld-summary').html(msg);
+        };
+
+        Swal.fire({
+            title: 'Add / Modify Discount &mdash; ' + esc(info.invoice_no),
+            width: 980,
+            html:
+                '<div class="text-start small mb-2">Allowed by Admin: <em>' + esc(info.permission_reason) + '</em><br>' +
+                'Total &#8377;' + fmt(info.total_amount) + ' &middot; Paid &#8377;' + fmt(info.paid_amount) + ' &middot; Due &#8377;' + fmt(info.due_amount) + '</div>' +
+                '<div style="max-height:45vh;overflow:auto"><table id="ld-table" class="table table-sm align-middle mb-2">' +
+                '<thead><tr><th class="text-start">Test</th><th class="text-end">Rate</th><th class="text-end">Std. disc.</th>' +
+                '<th style="width:110px">Extra %</th><th style="width:130px">Extra &#8377;</th><th class="text-end">Net</th></tr></thead>' +
+                '<tbody>' + rowsHtml + '</tbody></table></div>' +
+                '<div id="ld-summary" class="small text-start mb-2"></div>' +
+                '<select id="ld-approver" class="form-select mb-2"><option value="">Select approving authority</option>' +
+                info.approvers.map(a => '<option value="' + a.id + '">' + esc(a.name) + '</option>').join('') + '</select>' +
+                '<textarea id="ld-remarks" class="form-control" rows="2" maxlength="500" placeholder="Remarks (who requested / why)"></textarea>',
+            showCancelButton: true,
+            showDenyButton: !!window.isAdminUser,
+            denyButtonText: 'Withdraw permission',
+            confirmButtonText: 'Save Discount',
+            didOpen: () => { $('#ld-table').on('input', 'input', recalc); recalc(); },
+            preConfirm: () => {
+                let remarks = ($('#ld-remarks').val() || '').trim();
+                let approver = $('#ld-approver').val();
+                let anyDiscount = false;
+                $('#ld-table tbody tr').each(function () {
+                    if ((parseFloat($(this).find('.ld-pct').val()) || 0) > 0 || (parseFloat($(this).find('.ld-flat').val()) || 0) > 0) { anyDiscount = true; }
+                });
+                if (anyDiscount && !approver) { Swal.showValidationMessage('Select the approving authority.'); return false; }
+                if (!remarks) { Swal.showValidationMessage('Enter remarks.'); return false; }
+                let lines = [];
+                $('#ld-table tbody tr').each(function () {
+                    lines.push({
+                        id: $(this).data('line'),
+                        additional_discount_percent: parseFloat($(this).find('.ld-pct').val()) || 0,
+                        additional_discount_amount: parseFloat($(this).find('.ld-flat').val()) || 0
+                    });
+                });
+                return { lines: lines, remarks: remarks, approved_by: approver || null };
+            }
+        }).then((result) => {
+
+            if (result.isDenied) {
+                $.post('/diagnostic-invoice/' + id + '/discount-permission/revoke', { _token: csrf })
+                    .always(function () { loadInvoices(); });
+                return;
+            }
+
+            if (!result.isConfirmed) {
+                return;
+            }
+
+            $.ajax({
+                url: '/diagnostic-invoice/' + id + '/discount-lines',
+                type: 'POST',
+                contentType: 'application/json',
+                headers: { 'X-CSRF-TOKEN': csrf },
+                data: JSON.stringify(result.value),
+                success: function (response) {
+                    Swal.fire({ icon: 'success', title: 'Saved', text: response.message });
+                    loadInvoices();
+                },
+                error: function (xhr) {
+                    Swal.fire({ icon: 'error', title: 'Error', text: xhr.responseJSON?.message || 'Unable to save the discount.' });
+                }
+            });
+        });
+
+    }).fail(function (xhr) {
+        Swal.fire({ icon: 'error', title: 'Error', text: xhr.responseJSON?.message || 'Unable to load the invoice items.' });
+        loadInvoices();
+    });
+});
 
 $(document).on(
     'click',

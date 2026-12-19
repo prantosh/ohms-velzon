@@ -279,6 +279,8 @@ Diagnostic Invoice
 
 @section('script')
 
+<script>window.isAdminUser = @json(auth()->user()->role === 'Admin');</script>
+
 <script src="{{ URL::asset('build/libs/sweetalert2/sweetalert2.min.js') }}"></script>
 
 <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>

@@ -299,7 +299,14 @@ class DiagnosticInvoiceController extends Controller
                 $invoices->pluck('patient_mobile_no')
             );
 
-            $invoices->transform(function ($row) use ($protectedUsers) {
+            $openDiscountInvoiceIds = DB::table('invoice_discount_permissions')
+                ->where('status', 'OPEN')
+                ->whereIn('invoice_id', $invoices->pluck('id'))
+                ->pluck('invoice_id')
+                ->flip()
+                ->all();
+
+            $invoices->transform(function ($row) use ($protectedUsers, $openDiscountInvoiceIds) {
 
                 $row->invoice_date = $row->invoice_date
                     ? \Carbon\Carbon::parse($row->invoice_date)->format('d-m-Y')
@@ -313,6 +320,13 @@ class DiagnosticInvoiceController extends Controller
                 // Skipped for cancelled rows, which show no action buttons.
                 $row->can_edit_patient_name = $row->cancelled !== 'Y'
                     && !$this->identityGuard->isProtected($row->patient_mobile_no, $row->patient_name, $protectedUsers);
+
+                // Post-report discount: an Admin can unlock a not-yet-fully-paid
+                // invoice; once unlocked every user sees the discount icon.
+                $row->discount_edit_open = isset($openDiscountInvoiceIds[$row->id]);
+                $row->can_grant_discount_edit = $row->cancelled !== 'Y'
+                    && (float) $row->due_amount > 0
+                    && !$row->discount_edit_open;
 
                 return $row;
             });
@@ -3178,6 +3192,455 @@ class DiagnosticInvoiceController extends Controller
                 'status' => true,
                 'message' => 'Payment marked as failed. Due amount reopened by ₹' . number_format($expectedAmount, 2) . '.'
             ]);
+
+        } catch (\Exception $e) {
+
+            DB::rollBack();
+
+            return response()->json([
+                'status' => false,
+                'message' => $e->getMessage()
+            ], 500);
+        }
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | POST-REPORT DISCOUNT EDITING (Admin unlocks, a user edits)
+    |--------------------------------------------------------------------------
+    | A discount decision can come after the report is confirmed while the
+    | invoice still carries a balance. An Admin does NOT pick the discount: they
+    | only UNLOCK the invoice (invoice_discount_permissions, status OPEN). The
+    | list screen then shows an extra icon on that invoice and any user can open
+    | it and add / modify the per-item discount % / amount. Saving consumes the
+    | unlock (USED); an Admin may revoke an unused one.
+    |
+    | Line amounts are recomputed server-side with the same formula as store().
+    | Invoice total_amount / due_amount fall (and discount rises) by the net
+    | change, so every report / PDF / dashboard stays consistent. Doctor fees
+    | are never changed -- the doctor-payable floor from store() still applies.
+    | The unlocking Admin is recorded as each changed line's discount approver.
+    |--------------------------------------------------------------------------
+    */
+
+    private function openDiscountPermission($invoiceId)
+    {
+        return DB::table('invoice_discount_permissions')
+            ->where('invoice_id', $invoiceId)
+            ->where('status', 'OPEN')
+            ->orderByDesc('id')
+            ->first();
+    }
+
+    private function discountEditableLines(Invoice $invoice)
+    {
+        return DB::table('invoice_details')
+            ->where('invoice_no', $invoice->invoice_no)
+            ->whereNull('package_parent_item_code_sub')
+            ->orderBy('id')
+            ->get()
+            ->filter(fn ($l) => (float) $l->rate > 0 && !$this->isManualDiagnosticItem($l->item_code))
+            ->values();
+    }
+
+    /** Net line amount exactly as store() would store it for these discounts. */
+    private function lineAmountFor($line, float $percent, float $flat): float
+    {
+        $row = [
+            'rate' => $line->rate,
+            'standard_discount' => $line->standard_discount,
+            'additional_discount_percent' => $percent,
+            'additional_discount_amount' => $flat,
+        ];
+
+        $natural = $this->computeDiagnosticLineAmount($row, false);
+
+        return max(0, $natural - $this->lineDoctorWaiver($line));
+    }
+
+    private function lineDoctorWaiver($line): float
+    {
+        $fee = round((float) $line->payment_value, 2);
+
+        return !empty($line->doctor_payment_waived)
+            ? $fee
+            : min($fee, max(0, round((float) ($line->doctor_payment_waived_amount ?? 0), 2)));
+    }
+
+    public function grantDiscountPermission(Request $request, $id)
+    {
+        if (optional(Auth::user())->role !== 'Admin') {
+
+            return response()->json([
+                'status' => false,
+                'message' => 'Only an Admin can allow a discount to be added or modified.'
+            ], 403);
+        }
+
+        $request->validate(['reason' => 'required|string|max:500']);
+
+        $invoice = Invoice::findOrFail($id);
+
+        if ($invoice->cancelled === 'Y') {
+            return response()->json(['status' => false, 'message' => 'This invoice is cancelled.'], 422);
+        }
+
+        if ((float) $invoice->due_amount <= 0) {
+            return response()->json(['status' => false, 'message' => 'No balance is due on this invoice, so a discount can no longer be added.'], 422);
+        }
+
+        if ($this->openDiscountPermission($invoice->id)) {
+            return response()->json(['status' => false, 'message' => 'Discount editing is already allowed for this invoice.'], 422);
+        }
+
+        DB::table('invoice_discount_permissions')->insert([
+            'invoice_id' => $invoice->id,
+            'invoice_no' => $invoice->invoice_no,
+            'status' => 'OPEN',
+            'reason' => $request->reason,
+            'granted_by' => Auth::id(),
+            'granted_at' => now(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        app(AuditService::class)->logUpdate(
+            self::MODULE_CODE,
+            $invoice,
+            [],
+            [],
+            'Discount editing allowed: ' . $request->reason
+        );
+
+        return response()->json([
+            'status' => true,
+            'message' => 'Discount editing is now allowed on ' . $invoice->invoice_no . '. A discount icon appears against it in the invoice list.'
+        ]);
+    }
+
+    public function revokeDiscountPermission($id)
+    {
+        if (optional(Auth::user())->role !== 'Admin') {
+
+            return response()->json([
+                'status' => false,
+                'message' => 'Only an Admin can withdraw discount permission.'
+            ], 403);
+        }
+
+        $affected = DB::table('invoice_discount_permissions')
+            ->where('invoice_id', $id)
+            ->where('status', 'OPEN')
+            ->update([
+                'status' => 'REVOKED',
+                'revoked_by' => Auth::id(),
+                'revoked_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+        return response()->json([
+            'status' => (bool) $affected,
+            'message' => $affected ? 'Discount permission withdrawn.' : 'There is no open discount permission on this invoice.'
+        ]);
+    }
+
+    public function discountLines($id)
+    {
+        $invoice = Invoice::findOrFail($id);
+
+        $permission = $this->openDiscountPermission($invoice->id);
+
+        if (!$permission || $invoice->cancelled === 'Y' || (float) $invoice->due_amount <= 0) {
+
+            return response()->json([
+                'status' => false,
+                'message' => 'Discount editing is not allowed on this invoice. Ask an Admin to allow it.'
+            ], 403);
+        }
+
+        $lines = $this->discountEditableLines($invoice)->map(fn ($l) => [
+            'id' => $l->id,
+            'name' => $l->item_description,
+            'rate' => (float) $l->rate,
+            'standard_discount' => (float) $l->standard_discount,
+            'additional_discount_percent' => (float) $l->additional_discount_percent,
+            'additional_discount_amount' => (float) $l->additional_discount_amount,
+            'amount' => (float) $l->amount,
+            'doctor_fee' => (float) $l->payment_value,
+            'doctor_waived' => $this->lineDoctorWaiver($l),
+            'doctor_fully_waived' => !empty($l->doctor_payment_waived),
+        ])->values();
+
+        return response()->json([
+            'status' => true,
+            'invoice_no' => $invoice->invoice_no,
+            'total_amount' => (float) $invoice->total_amount,
+            'paid_amount' => (float) $invoice->paid_amount,
+            'due_amount' => (float) $invoice->due_amount,
+            'permission_reason' => $permission->reason,
+            'approvers' => DB::table('users')->where('authorised', 'YES')->orderBy('name')->get(['id', 'name']),
+            'lines' => $lines,
+        ]);
+    }
+
+    public function saveDiscountLines(Request $request, $id, AuditService $auditService)
+    {
+        $request->validate([
+            'lines' => 'required|array|min:1',
+            'lines.*.id' => 'required|integer',
+            'lines.*.additional_discount_percent' => 'nullable|numeric|min:0|max:100',
+            'lines.*.additional_discount_amount' => 'nullable|numeric|min:0',
+            'remarks' => 'required|string|max:500',
+            'approved_by' => 'nullable|integer',
+        ]);
+
+        DB::beginTransaction();
+
+        try {
+
+            $invoice = Invoice::lockForUpdate()->findOrFail($id);
+
+            $permission = DB::table('invoice_discount_permissions')
+                ->where('invoice_id', $invoice->id)
+                ->where('status', 'OPEN')
+                ->orderByDesc('id')
+                ->lockForUpdate()
+                ->first();
+
+            if (!$permission) {
+                throw ValidationException::withMessages([
+                    'discount' => ['Discount editing is not allowed on this invoice. Ask an Admin to allow it.'],
+                ]);
+            }
+
+            if ($invoice->cancelled === 'Y') {
+                throw ValidationException::withMessages(['discount' => ['This invoice is cancelled.']]);
+            }
+
+            if ((float) $invoice->due_amount <= 0) {
+                throw ValidationException::withMessages(['discount' => ['No balance is due on this invoice, so the discount can no longer be changed.']]);
+            }
+
+            $oldInvoiceData = $invoice->only($invoice->getFillable());
+
+            $submitted = collect($request->lines)->keyBy('id');
+            $lines = $this->discountEditableLines($invoice);
+
+            $before = [];
+            $after = [];
+            $amountDelta = 0.0;   // + = patient pays less
+            $lineUpdates = [];
+            $approverId = $request->approved_by ? (int) $request->approved_by : null;
+
+            foreach ($lines as $line) {
+
+                $in = $submitted->get($line->id);
+
+                if (!$in) {
+                    continue;
+                }
+
+                $percent = round((float) ($in['additional_discount_percent'] ?? 0), 2);
+                $flat = round((float) ($in['additional_discount_amount'] ?? 0), 2);
+
+                if (abs($percent - (float) $line->additional_discount_percent) < 0.005
+                    && abs($flat - (float) $line->additional_discount_amount) < 0.005) {
+                    continue;
+                }
+
+                $fee = (float) $line->payment_value;
+
+                // Same doctor-payable floor as store(), on the pre-waiver amount.
+                $natural = $this->computeDiagnosticLineAmount([
+                    'rate' => $line->rate,
+                    'standard_discount' => $line->standard_discount,
+                    'additional_discount_percent' => $percent,
+                    'additional_discount_amount' => $flat,
+                ], false);
+
+                if (empty($line->doctor_payment_waived) && $fee > 0 && $natural < $fee) {
+                    throw ValidationException::withMessages([
+                        'discount' => ['Discount on "' . $line->item_description
+                            . '" is too high -- the payable amount cannot go below the doctor\'s fixed payable of '
+                            . number_format($fee, 2) . '.'],
+                    ]);
+                }
+
+                $newAmount = max(0, $natural - $this->lineDoctorWaiver($line));
+
+                $before[] = [
+                    'id' => $line->id,
+                    'additional_discount_percent' => (float) $line->additional_discount_percent,
+                    'additional_discount_amount' => (float) $line->additional_discount_amount,
+                    'amount' => (float) $line->amount,
+                ];
+                $after[] = [
+                    'id' => $line->id,
+                    'additional_discount_percent' => $percent,
+                    'additional_discount_amount' => $flat,
+                    'amount' => $newAmount,
+                ];
+
+                $amountDelta += (float) $line->amount - $newAmount;
+
+                // Applied only after EVERY line and the invoice total have
+                // validated (these tables may be non-transactional, so a
+                // rollback cannot be relied on to undo a half-applied save).
+                $lineUpdates[$line->id] = [
+                    'additional_discount_percent' => $percent,
+                    'additional_discount_amount' => $flat,
+                    'discount_approved_by' => ($percent > 0 || $flat > 0) ? $approverId : null,
+                    'discount_approval_remarks' => ($percent > 0 || $flat > 0) ? $request->remarks : null,
+                    'amount' => $newAmount,
+                    'updated_at' => now(),
+                ];
+            }
+
+            if (empty($after)) {
+                throw ValidationException::withMessages(['discount' => ['No discount was changed.']]);
+            }
+
+            // Any discount that remains needs an authorised approver, exactly
+            // like the manual discount on invoice creation.
+            $hasDiscount = collect($after)->contains(
+                fn ($a) => $a['additional_discount_percent'] > 0 || $a['additional_discount_amount'] > 0
+            );
+
+            if ($hasDiscount && !DB::table('users')->where('id', $approverId)->where('authorised', 'YES')->exists()) {
+                throw ValidationException::withMessages([
+                    'discount' => ['Select a valid approving authority for the discount.'],
+                ]);
+            }
+
+            $amountDelta = round($amountDelta, 2);
+            $totalBefore = (float) $invoice->total_amount;
+            $dueBefore = (float) $invoice->due_amount;
+            $discountBefore = (float) $invoice->discount;
+
+            // Blocked (never turned into a refund): the new net total cannot
+            // fall below what has already been paid.
+            if ($dueBefore - $amountDelta < -0.001) {
+                throw ValidationException::withMessages([
+                    'discount' => ['These discounts reduce the bill by ₹' . number_format($amountDelta, 2)
+                        . ', which is more than the ₹' . number_format($dueBefore, 2)
+                        . ' still due (₹' . number_format((float) $invoice->paid_amount, 2) . ' is already paid).'],
+                ]);
+            }
+
+            foreach ($lineUpdates as $lineId => $update) {
+                DB::table('invoice_details')->where('id', $lineId)->update($update);
+            }
+
+            $invoice->discount = $discountBefore + $amountDelta;
+            $invoice->total_amount = $totalBefore - $amountDelta;
+            $invoice->due_amount = max(0, $dueBefore - $amountDelta);
+
+            $invoice->status = $invoice->due_amount <= 0
+                ? 'Paid'
+                : ($invoice->paid_amount > 0 ? 'Partial' : 'Due');
+
+            // Same write-once rule updateDuePayment() uses when due reaches 0.
+            if ($invoice->due_amount <= 0
+                && (float) $invoice->doctor_payment_amount > 0
+                && empty($invoice->doctor_amount_collected_by)) {
+                $invoice->doctor_amount_collected_by = Auth::id();
+            }
+
+            $invoice->updated_by = Auth::id();
+            $invoice->save();
+
+            DB::table('invoice_discount_adjustments')->insert([
+                'invoice_id' => $invoice->id,
+                'invoice_no' => $invoice->invoice_no,
+                'permission_id' => $permission->id,
+                'approved_by' => $hasDiscount ? $approverId : null,
+                'discount_before' => $discountBefore,
+                'discount_after' => $invoice->discount,
+                'total_before' => $totalBefore,
+                'total_after' => $invoice->total_amount,
+                'due_before' => $dueBefore,
+                'due_after' => $invoice->due_amount,
+                'lines_before' => json_encode($before),
+                'lines_after' => json_encode($after),
+                'remarks' => $request->remarks,
+                'created_by' => Auth::id(),
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+            DB::table('invoice_discount_permissions')->where('id', $permission->id)->update([
+                'status' => 'USED',
+                'used_by' => Auth::id(),
+                'used_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+            DB::commit();
+
+            $auditService->logUpdate(
+                self::MODULE_CODE,
+                $invoice,
+                $oldInvoiceData,
+                $invoice->only($invoice->getFillable()),
+                'Post-report discount changed on ' . count($after) . ' item(s): ' . $request->remarks
+            );
+
+            if ($hasDiscount) {
+
+                $items = [];
+                $total = 0.0;
+
+                foreach ($after as $a) {
+                    $disc = ($a['additional_discount_percent'] > 0 || $a['additional_discount_amount'] > 0)
+                        ? $lines->firstWhere('id', $a['id'])
+                        : null;
+
+                    if (!$disc) {
+                        continue;
+                    }
+
+                    $amt = $this->roundToNearestTen((float) $disc->rate * $a['additional_discount_percent'] / 100)
+                        + $a['additional_discount_amount'];
+                    $total += $amt;
+
+                    $items[] = [
+                        'item'     => $disc->item_description,
+                        'rate'     => 'Rs. ' . number_format((float) $disc->rate, 2),
+                        'percent'  => $a['additional_discount_percent'] > 0
+                            ? rtrim(rtrim(number_format($a['additional_discount_percent'], 2), '0'), '.') . '%'
+                            : '',
+                        'flat'     => $a['additional_discount_amount'] > 0 ? 'Rs. ' . number_format($a['additional_discount_amount'], 2) : '',
+                        'discount' => 'Rs. ' . number_format($amt, 2),
+                        'amount'   => $amt,
+                        'remarks'  => (string) $request->remarks,
+                    ];
+                }
+
+                $this->sendDiscountApprovalEmail(
+                    $approverId,
+                    $invoice->invoice_no,
+                    $invoice->patient_name,
+                    $total,
+                    null,
+                    ['Date & Time' => now()->format('d-m-Y h:i A')],
+                    $items
+                );
+            }
+
+            return response()->json([
+                'status' => true,
+                'message' => 'Discount saved. Net change ₹' . number_format($amountDelta, 2)
+                    . '; balance due is now ₹' . number_format((float) $invoice->due_amount, 2) . '.'
+            ]);
+
+        } catch (ValidationException $e) {
+
+            DB::rollBack();
+
+            return response()->json([
+                'status' => false,
+                'message' => collect($e->errors())->flatten()->first()
+            ], 422);
 
         } catch (\Exception $e) {
 
