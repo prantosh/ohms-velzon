@@ -112,6 +112,9 @@
                                         <a href="{{ route('system-migration.index') }}" class="nav-link">Database Migrations</a>
                                         </li>
                             <li class="nav-item">
+                                        <a href="{{ route('chatbot-admin.index') }}" class="nav-link">Chatbot Tools</a>
+                                        </li>
+                            <li class="nav-item">
                                         <a href="{{ route('sandbox.index') }}" class="nav-link">Test Sandbox</a>
                                         </li>
                             <li class="nav-item">

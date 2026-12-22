@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\ChatInboundMessageService;
 use App\Services\WhatsappDeliveryStatusService;
 use Illuminate\Http\Request;
 
@@ -17,7 +18,7 @@ use Illuminate\Http\Request;
  */
 class WatiWebhookController extends Controller
 {
-    public function handle(Request $request, string $secret, WhatsappDeliveryStatusService $service)
+    public function handle(Request $request, string $secret, WhatsappDeliveryStatusService $service, ChatInboundMessageService $inbound)
     {
         $expected = (string) config('services.wati.webhook_secret');
 
@@ -32,7 +33,29 @@ class WatiWebhookController extends Controller
         }
 
         try {
-            $result = $service->handle($payload);
+            // Incoming patient messages feed the booking chatbot; everything
+            // else is a delivery-status event for messages we sent.
+            $eventType = strtolower((string) ($payload['eventType'] ?? $payload['event_type'] ?? ''));
+
+            // 'message' = a known contact writing; 'newcontactmessagereceived' =
+            // the first message from a number WATI has not seen before (a new patient).
+            $isInbound = in_array($eventType, ['message', 'newcontactmessagereceived'], true);
+
+            $result = $isInbound
+                ? $inbound->handle($payload)
+                : $service->handle($payload);
+
+            // Skipped inbound messages otherwise leave no trace at all.
+            if ($isInbound) {
+                \Log::info('WATI inbound message', [
+                    'event' => $eventType,
+                    'result' => $result,
+                    'waId' => $payload['waId'] ?? null,
+                    'owner' => $payload['owner'] ?? null,
+                    'type' => $payload['type'] ?? null,
+                    'keys' => array_keys($payload),
+                ]);
+            }
         } catch (\Throwable $e) {
             \Log::error('WATI webhook processing failed: ' . $e->getMessage(), [
                 'event_type' => $payload['eventType'] ?? null,

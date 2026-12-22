@@ -1772,6 +1772,19 @@ Route::middleware(['auth'])
         Route::post('/run', 'run')->name('run');
     });
 
+Route::middleware(['auth'])
+    ->prefix('system/chatbot')
+    ->name('chatbot-admin.')
+    ->controller(App\Http\Controllers\ChatbotAdminController::class)
+    ->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::post('/send-test', 'sendTest')->name('send-test');
+        Route::post('/settings', 'saveSettings')->name('settings');
+        Route::post('/block', 'block')->name('block');
+        Route::post('/unblock', 'unblock')->name('unblock');
+        Route::post('/release/{id}', 'release')->whereNumber('id')->name('release');
+    });
+
 // Admin-only. The system/sandbox prefix is exempt from the SandboxMode
 // middleware -- keep these routes under it.
 Route::middleware(['auth'])
