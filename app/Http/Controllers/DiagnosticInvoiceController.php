@@ -299,12 +299,15 @@ class DiagnosticInvoiceController extends Controller
                 $invoices->pluck('patient_mobile_no')
             );
 
-            $openDiscountInvoiceIds = DB::table('invoice_discount_permissions')
-                ->where('status', 'OPEN')
-                ->whereIn('invoice_id', $invoices->pluck('id'))
-                ->pluck('invoice_id')
-                ->flip()
-                ->all();
+            // Guarded so the list still loads if the migration hasn't run yet.
+            $openDiscountInvoiceIds = \Illuminate\Support\Facades\Schema::hasTable('invoice_discount_permissions')
+                ? DB::table('invoice_discount_permissions')
+                    ->where('status', 'OPEN')
+                    ->whereIn('invoice_id', $invoices->pluck('id'))
+                    ->pluck('invoice_id')
+                    ->flip()
+                    ->all()
+                : [];
 
             $invoices->transform(function ($row) use ($protectedUsers, $openDiscountInvoiceIds) {
 
