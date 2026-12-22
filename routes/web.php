@@ -1926,6 +1926,10 @@ Route::middleware(['auth'])->prefix('whatsapp-message-report')->group(function (
     Route::get('/detail', [WhatsappMessageReportController::class, 'detail'])
         ->name('whatsapp-message-report.detail');
 
+    Route::post('/resend/{id}', [WhatsappMessageReportController::class, 'resend'])
+        ->whereNumber('id')
+        ->name('whatsapp-message-report.resend');
+
     Route::get('/print-detail', [WhatsappMessageReportController::class, 'printDetail'])
         ->name('whatsapp-message-report.print-detail');
 

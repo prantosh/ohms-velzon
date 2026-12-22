@@ -209,6 +209,59 @@ let typeBadgeClass = {
     'USG Report': 'bg-info text-dark',
 };
 
+/* Resend (failed / not-delivered rows only; the server decides eligibility) */
+function renderResendCell(row) {
+    if (row.can_resend) {
+        return `<button type="button" class="btn btn-sm btn-outline-primary resend-btn" data-id="${row.id}" data-mobile="${escapeHtml(row.mobile_no)}" data-ref="${escapeHtml(row.invoice_no)}" data-type="${escapeHtml(row.type_label)}"><i class="ri-send-plane-line align-middle"></i> Resend</button>`;
+    }
+    if (row.resent_info) {
+        return `<span class="small text-success">${escapeHtml(row.resent_info)}</span>`;
+    }
+    if (row.resend_note) {
+        return `<span class="small text-muted">${escapeHtml(row.resend_note)}</span>`;
+    }
+    return '-';
+}
+
+document.getElementById('detailTableBody').addEventListener('click', async function (e) {
+    const btn = e.target.closest('.resend-btn');
+    if (!btn) return;
+
+    const confirm = await Swal.fire({
+        title: 'Resend this WhatsApp message?',
+        html: `${escapeHtml(btn.dataset.type)} for <b>${escapeHtml(btn.dataset.ref)}</b><br>will be sent again to <b>${escapeHtml(btn.dataset.mobile)}</b>.`,
+        icon: 'question',
+        showCancelButton: true,
+        confirmButtonText: 'Resend',
+    });
+    if (!confirm.isConfirmed) return;
+
+    btn.disabled = true;
+
+    let result;
+    try {
+        const response = await fetch(`/whatsapp-message-report/resend/${btn.dataset.id}`, {
+            method: 'POST',
+            headers: {
+                'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
+                'Accept': 'application/json',
+            },
+        });
+        result = await response.json();
+    } catch (err) {
+        result = { status: false, message: 'Could not reach the server. Please try again.' };
+    }
+
+    await Swal.fire({
+        icon: result.status ? 'success' : 'error',
+        title: result.status ? 'Done' : 'Not sent',
+        text: result.message || '',
+    });
+
+    // Reload the day so the row shows its new state (and any new log row).
+    loadDetail();
+});
+
 let detailRequestSeq = 0;
 
 async function loadDetail() {
@@ -273,6 +326,7 @@ async function loadDetail() {
             <td data-label="Status"><span class="badge ${statusBadgeClass[row.status] ?? 'bg-secondary'}">${escapeHtml(row.status)}</span></td>
             <td data-label="Delivery">${renderDeliveryCell(row)}</td>
             <td data-label="Message ID / Error" class="small" title="${escapeHtml(row.response_preview ?? '')}">${row.status === 'SENT' ? escapeHtml(row.message_id) || '-' : escapeHtml(row.response_preview) || '-'}</td>
+            <td data-label="Action">${renderResendCell(row)}</td>
         </tr>
         `;
     });

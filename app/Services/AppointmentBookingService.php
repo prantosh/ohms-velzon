@@ -360,6 +360,27 @@ class AppointmentBookingService
         return null;
     }
 
+    /**
+     * Sends the booking confirmation again for an existing appointment (the
+     * WhatsApp Message Report's Resend). Same template, same auto-send gate,
+     * and writes its own whatsapp_message_logs row like the original send.
+     */
+    public function resendConfirmation(DoctorAppointment $appointment): void
+    {
+        $doctor = Doctor::find($appointment->doctor_id);
+
+        if (!$doctor) {
+            return;
+        }
+
+        $this->sendConfirmation($appointment, $doctor, [
+            'patient_name' => $appointment->patient_name,
+            'patient_mobile_no' => $appointment->patient_mobile_no,
+            'appointment_date' => $appointment->appointment_date,
+            'appointment_time' => $appointment->appointment_time,
+        ]);
+    }
+
     private function sendConfirmation(DoctorAppointment $appointment, Doctor $doctor, array $data): void
     {
         if (!WhatsappAutoSendSetting::isEnabled('APPOINTMENT')) {

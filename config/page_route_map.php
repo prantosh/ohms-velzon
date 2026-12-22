@@ -132,6 +132,7 @@ return [
     'report-print-due-log.index' => 'report-print-due-log',
     'report-print-due-log.pdf' => 'report-print-due-log',
     'whatsapp-message-report.index' => 'whatsapp-message-report',
+    'whatsapp-message-report.resend' => 'whatsapp-message-report',
     'doctor-visit-collection-report.index' => 'doctor-visit-collection-report',
     'item-wise-report.index' => 'item-wise-report',
     'service-summary-report.index' => 'service-summary-report',

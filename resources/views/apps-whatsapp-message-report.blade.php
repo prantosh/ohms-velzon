@@ -368,6 +368,7 @@
                                         <th width="90">Status</th>
                                         <th width="170">Delivery</th>
                                         <th>Message ID / Error</th>
+                                        <th width="130">Action</th>
                                     </tr>
                                 </thead>
 

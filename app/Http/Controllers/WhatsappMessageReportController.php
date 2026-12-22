@@ -2,12 +2,17 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\User;
 use App\Services\ReportWhatsappDueGate;
+use App\Services\WhatsappResendService;
 use App\Support\WhatsappMessageTypeRegistry;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 
 class WhatsappMessageReportController extends Controller
 {
@@ -109,26 +114,105 @@ class WhatsappMessageReportController extends Controller
     |--------------------------------------------------------------------------
     */
 
-    public function detail(Request $request)
+    public function detail(Request $request, WhatsappResendService $resend)
     {
         $request->validate([
             'date' => 'required|date',
         ]);
 
+        // The resend columns come from a migration; the report must keep working before it has run.
+        $hasResend = Schema::hasColumn('whatsapp_message_logs', 'resent_at');
+
+        $columns = ['id', 'invoice_no', 'patient_name', 'mobile_no', 'message_type', 'message_id', 'status', 'delivery_status', 'delivered_at', 'read_at', 'delivery_failed_at', 'delivery_failure_reason', 'response', 'created_at'];
+
+        if ($hasResend) {
+            array_push($columns, 'resent_at', 'resent_by');
+        }
+
         $rows = DB::table('whatsapp_message_logs')
             ->whereDate('created_at', $request->date)
             ->whereNotIn('status', ['HELD_DUE', 'RELEASED'])
             ->orderBy('created_at')
-            ->get(['id', 'invoice_no', 'patient_name', 'mobile_no', 'message_type', 'message_id', 'status', 'delivery_status', 'delivered_at', 'read_at', 'delivery_failed_at', 'delivery_failure_reason', 'response', 'created_at'])
-            ->map(function ($row) {
-                return $this->decorateDetailRow($row);
-            });
+            ->get($columns);
+
+        $userNames = $hasResend
+            ? User::whereIn('id', $rows->pluck('resent_by')->filter()->unique())->pluck('name', 'id')
+            : collect();
+
+        $rows = $rows->map(function ($row) use ($resend, $hasResend, $userNames) {
+            $eligibility = $hasResend ? $resend->eligibility($row) : ['can' => false, 'note' => null];
+            $resentAt = $row->resent_at ?? null;
+            $resentBy = $row->resent_by ?? null;
+
+            $row = $this->decorateDetailRow($row);
+
+            $row->can_resend = $eligibility['can'];
+            $row->resend_note = $eligibility['note'];
+            $row->resent_info = $resentAt
+                ? 'Resent ' . Carbon::parse($resentAt)->format('d-m-Y h:i A') . ($resentBy && isset($userNames[$resentBy]) ? ' by ' . $userNames[$resentBy] : '')
+                : null;
+
+            unset($row->resent_at, $row->resent_by);
+
+            return $row;
+        });
 
         return response()->json([
             'status' => true,
             'rows' => $rows->values(),
             'summary' => $this->sumDetailRows($rows),
         ]);
+    }
+
+    /*
+    |--------------------------------------------------------------------------
+    | RESEND a failed / not-delivered message (see WhatsappResendService)
+    |--------------------------------------------------------------------------
+    */
+
+    public function resend(int $id, WhatsappResendService $resend)
+    {
+        if (!Schema::hasColumn('whatsapp_message_logs', 'resent_at')) {
+            return response()->json(['status' => false, 'message' => 'Resend is not ready yet: run the pending database migration first.'], 409);
+        }
+
+        $row = DB::table('whatsapp_message_logs')->find($id);
+
+        if (!$row) {
+            return response()->json(['status' => false, 'message' => 'Message not found.'], 404);
+        }
+
+        $eligibility = $resend->eligibility($row);
+
+        if (!$eligibility['can']) {
+            return response()->json(['status' => false, 'message' => $eligibility['note'] ?: 'This message cannot be resent.'], 422);
+        }
+
+        // Claim the row first (one atomic UPDATE) so a double click or two
+        // staff at once cannot send twice. Released again if the send fails.
+        $claimed = DB::table('whatsapp_message_logs')
+            ->where('id', $id)->whereNull('resent_at')
+            ->update(['resent_at' => now(), 'resent_by' => Auth::id()]);
+
+        if (!$claimed) {
+            return response()->json(['status' => false, 'message' => 'This message has just been resent by someone else.'], 409);
+        }
+
+        $result = $resend->resend($row);
+
+        if (!$result['ok']) {
+            DB::table('whatsapp_message_logs')->where('id', $id)->update(['resent_at' => null, 'resent_by' => null]);
+        }
+
+        Log::info('WhatsApp message resend', [
+            'log_id' => $id,
+            'type' => $row->message_type,
+            'ref' => $row->invoice_no,
+            'user_id' => Auth::id(),
+            'ok' => $result['ok'],
+        ]);
+
+        return response()->json(['status' => $result['ok'], 'message' => $result['message']], $result['ok'] ? 200 : 422);
     }
 
     public function printDetail(Request $request)
