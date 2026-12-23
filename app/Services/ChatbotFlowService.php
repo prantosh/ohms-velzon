@@ -23,7 +23,8 @@ use Illuminate\Support\Facades\DB;
  */
 class ChatbotFlowService
 {
-    private const LIST_PAGE = 9;      // rows per list page (+1 "More" row = WATI max 10)
+    private const LIST_PAGE = 8;      // rows per list page (+ "More" + "Home" rows = WATI max 10)
+    private const HOME = ['key' => '__home', 'label' => 'Home'];
     private const DATE_WINDOW_DAYS = 14;
     private const MAX_SLOTS_UNGROUPED = 10;
     // A number with more patients than this is never listed -- the sender types a name instead.
@@ -84,6 +85,13 @@ class ChatbotFlowService
 
             $this->say($mobile, 'Sorry, I can only read text and menu choices. Please use the options I send, or type MENU to start again.');
             $this->prompt($session->id, $mobile, $state, $ctx);
+
+            return;
+        }
+
+        // HOME (button, list row or typed) goes back to the starting menu from any step.
+        if ($word === 'home' && !($state === 'start' || $state === 'fallback')) {
+            $this->prompt($session->id, $mobile, 'start', []);
 
             return;
         }
@@ -174,7 +182,8 @@ class ChatbotFlowService
             }
             $ctx['patient']['age'] = $age['years'];
             $ctx['patient']['months'] = $age['months'];
-            $this->prompt($session->id, $mobile, 'gender', $ctx);
+            // A saved patient who only lacked an age already has a gender on file.
+            $this->prompt($session->id, $mobile, !empty($ctx['patient']['gender']) ? 'confirm' : 'gender', $ctx);
 
             return;
         }
@@ -185,6 +194,12 @@ class ChatbotFlowService
         if (!$choice) {
             $this->say($mobile, "Sorry, I didn't understand that. Please choose one of the options below.");
             $this->prompt($session->id, $mobile, $state, $ctx);
+
+            return;
+        }
+
+        if ($choice['key'] === '__home') {
+            $this->prompt($session->id, $mobile, 'start', []);
 
             return;
         }
@@ -255,7 +270,7 @@ class ChatbotFlowService
                     'id' => $p->id, 'name' => $p->patient_name,
                     'age' => $p->age, 'months' => $p->age_months, 'gender' => $p->gender,
                 ];
-                $this->prompt($session->id, $mobile, 'confirm', $ctx);
+                $this->prompt($session->id, $mobile, ($p->age === null && $p->age_months === null) ? 'age' : 'confirm', $ctx);
                 break;
 
             case 'similar':
@@ -271,7 +286,7 @@ class ChatbotFlowService
                     break;
                 }
                 $ctx['patient'] = ['id' => $p->id, 'name' => $p->patient_name, 'age' => $p->age, 'months' => $p->age_months, 'gender' => $p->gender];
-                $this->prompt($session->id, $mobile, 'confirm', $ctx);
+                $this->prompt($session->id, $mobile, ($p->age === null && $p->age_months === null) ? 'age' : 'confirm', $ctx);
                 break;
 
             case 'gender':
@@ -308,7 +323,7 @@ class ChatbotFlowService
         switch ($state) {
             case 'start':
                 $ctx = ['offered' => $this->offer([['key' => 'book', 'label' => 'Book appointment']], 20)];
-                $this->buttons($mobile, "Hello! I can help you book a doctor appointment.\n\nTap the button below to begin.", $ctx['offered']);
+                $this->buttons($mobile, "Welcome to Dr. Amitava Basu Smriti Swastha Raksha Kendra, Nimta\n\nHello! I can help you book a doctor appointment.\n\nTap the button below to begin.", $ctx['offered']);
                 break;
 
             case 'fallback':
@@ -382,8 +397,7 @@ class ChatbotFlowService
                     }
                     if (count($periods) > 1) {
                         $state = 'period';
-                        $ctx['offered'] = $this->offer(array_map(fn ($p) => ['key' => $p, 'label' => ucfirst($p)], array_keys($periods)), 20);
-                        $this->buttons($mobile, 'Which time of day suits you?', $ctx['offered']);
+                        $this->choices($mobile, 'Which time of day suits you?', array_map(fn ($p) => ['key' => $p, 'label' => ucfirst($p)], array_keys($periods)), $ctx);
                         break;
                     }
                 }
@@ -411,7 +425,7 @@ class ChatbotFlowService
                     // Busy (e.g. reception / agent) numbers: don't list strangers' names.
                     if ($existing->count() > self::SEARCH_MAX_SHOWN) {
                         $ctx = $this->clearFrom($ctx, ['all', 'page', 'offered']);
-                        $this->say($mobile, "Several patients are saved on this number.\n\nPlease type the patient's name (first name is enough), or type NEW for a new patient.");
+                        $this->ask($mobile, "Several patients are saved on this number.\n\nPlease type the patient's name (first name is enough), or type NEW for a new patient.", $ctx);
                         $state = 'patient_search';
                         break;
                     }
@@ -428,30 +442,30 @@ class ChatbotFlowService
                 break;
 
             case 'name':
-                unset($ctx['offered']);
-                $this->say($mobile, "Please type the patient's full name.");
+                $this->ask($mobile, "Please type the patient's full name.", $ctx);
                 break;
 
             case 'age':
-                unset($ctx['offered']);
-                $this->say($mobile, "Age of {$ctx['patient']['name']}? Send years, like 34. For a baby under 1 year, send months like 6m.");
+                $this->ask($mobile, "Age of {$ctx['patient']['name']}? Send years, like 34. For a baby under 1 year, send months like 6m.", $ctx);
                 break;
 
             case 'gender':
-                $ctx['offered'] = $this->offer([['key' => 'm', 'label' => 'Male'], ['key' => 'f', 'label' => 'Female'], ['key' => 'o', 'label' => 'Other']], 20);
-                $this->buttons($mobile, 'Gender of the patient?', $ctx['offered']);
+                $this->choices($mobile, 'Gender of the patient?', [['key' => 'm', 'label' => 'Male'], ['key' => 'f', 'label' => 'Female'], ['key' => 'o', 'label' => 'Other']], $ctx);
                 break;
 
             case 'confirm':
                 $p = $ctx['patient'];
-                $ctx['offered'] = $this->offer([['key' => 'yes', 'label' => 'Confirm'], ['key' => 'no', 'label' => 'Start over']], 20);
-                $this->buttons($mobile,
+                $ageText = ($p['age'] ?? null) !== null || ($p['months'] ?? null) !== null
+                    ? \App\Support\PatientAge::format($p['age'] ?? 0, $p['months'] ?? 0) : null;
+                $this->choices($mobile,
                     "Please confirm your appointment:\n\n"
                     . "Doctor: {$ctx['doctor_name']}\n"
                     . 'Date: ' . Carbon::parse($ctx['date'])->format('D, d M Y') . "\n"
                     . "Time: {$ctx['slot']['label']}\n"
-                    . "Patient: {$p['name']}",
-                    $ctx['offered']);
+                    . "Patient: {$p['name']}"
+                    . ($ageText ? "\nAge: {$ageText}" : ''),
+                    [['key' => 'yes', 'label' => 'Confirm']],
+                    $ctx);
                 break;
         }
 
@@ -476,7 +490,14 @@ class ChatbotFlowService
         if (empty($p['id'])) {
             $same = $this->patientsOnNumber($mobile)->first(fn ($x) => $this->norm((string) $x->patient_name) === $this->norm($p['name']));
             if ($same) {
-                $p = ['id' => $same->id, 'name' => $same->patient_name, 'age' => $same->age, 'months' => $same->age_months, 'gender' => $same->gender];
+                // Keep what is on file, but a saved record with no age/gender takes what was just typed.
+                $hasAge = $same->age !== null || $same->age_months !== null;
+                $p = [
+                    'id' => $same->id, 'name' => $same->patient_name,
+                    'age' => $hasAge ? $same->age : ($p['age'] ?? null),
+                    'months' => $hasAge ? $same->age_months : ($p['months'] ?? null),
+                    'gender' => $same->gender ?: ($p['gender'] ?? null),
+                ];
                 $ctx['patient'] = $p;
             }
         }
@@ -721,7 +742,7 @@ class ChatbotFlowService
         $all = $ctx['all'];
         $page = (int) ($ctx['page'] ?? 0);
 
-        if (count($all) <= 10) {
+        if (count($all) <= 9) {
             $rows = $all;
             $page = 0;
         } else {
@@ -735,6 +756,7 @@ class ChatbotFlowService
             }
         }
 
+        $rows[] = self::HOME;
         $ctx['page'] = $page;
         $ctx['offered'] = $this->offer($rows, 24);
 
@@ -744,6 +766,32 @@ class ChatbotFlowService
         }
 
         $this->out($mobile, 'list', $body, $this->wati->sendInteractiveList($mobile, $body, $buttonText, $sendRows, $section));
+    }
+
+    /**
+     * Options plus a HOME choice: reply buttons when they fit (WhatsApp max 3),
+     * else a short list. Records what was offered in $ctx.
+     */
+    private function choices(string $mobile, string $body, array $options, array &$ctx): void
+    {
+        $options[] = self::HOME;
+        $ctx['offered'] = $this->offer($options, count($options) <= 3 ? 20 : 24);
+
+        if (count($options) <= 3) {
+            $this->buttons($mobile, $body, $ctx['offered']);
+
+            return;
+        }
+
+        $rows = array_map(fn ($o) => ['title' => $o['label']], $ctx['offered']);
+        $this->out($mobile, 'list', $body, $this->wati->sendInteractiveList($mobile, $body, 'Choose', $rows, 'Options'));
+    }
+
+    /** A free-text question with a lone HOME button to leave the flow. */
+    private function ask(string $mobile, string $body, array &$ctx): void
+    {
+        $ctx['offered'] = $this->offer([self::HOME], 20);
+        $this->buttons($mobile, $body, $ctx['offered']);
     }
 
     private function buttons(string $mobile, string $body, array $offered): void
