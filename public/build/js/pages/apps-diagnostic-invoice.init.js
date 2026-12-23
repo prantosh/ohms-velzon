@@ -8,6 +8,22 @@ window.isSeniorCitizen = false;
 window.isEmployeeMember = false;
 window.isInHousePatient = false;
 
+/*
+| Amount fields must not be changed by the arrow keys or mouse wheel.
+*/
+document.addEventListener('keydown', function (e) {
+    if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') &&
+        e.target && e.target.matches && e.target.matches('input[type="number"]')) {
+        e.preventDefault();
+    }
+}, true);
+document.addEventListener('wheel', function (e) {
+    var t = e.target;
+    if (t && t.matches && t.matches('input[type="number"]') && document.activeElement === t) {
+        t.blur();
+    }
+}, { capture: true, passive: true });
+
 function escapeHtml(value) {
     if (value === null || value === undefined) return '';
     return String(value)
