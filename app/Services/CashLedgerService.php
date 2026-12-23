@@ -356,9 +356,13 @@ class CashLedgerService
         // apportionToNearestTen()'s doc comment for why a mixed-category
         // invoice makes independent per-category rounding both fractional
         // and, worse, liable to not sum back to the real total.
-        $cashCollectedByItem = $this->apportionToNearestTen(array_combine(array_keys($totals), array_column($totals, 'cash_collected')));
-        $nonCashCollectedByItem = $this->apportionToNearestTen(array_combine(array_keys($totals), array_column($totals, 'non_cash_collected')));
-        $refundByItem = $this->apportionToNearestTen(array_combine(array_keys($totals), array_column($totals, 'refund')));
+        // NOTE: rounding to 10 was removed -- it made each category (and the
+        // grand total) drift from the Detail Transaction view (e.g. Eye
+        // 340 vs 338). Exact amounts, same as the Detail group breakdown.
+        $exact = fn($col) => array_map(fn($v) => round((float) $v, 2), array_combine(array_keys($totals), array_column($totals, $col)));
+        $cashCollectedByItem = $exact('cash_collected');
+        $nonCashCollectedByItem = $exact('non_cash_collected');
+        $refundByItem = $exact('refund');
         // Doctor payments are exact settlement amounts (never a proportional
         // split of one patient payment), so they must NOT be rounded to 10 --
         // doing so made this summary disagree with the Detail Transaction view.
