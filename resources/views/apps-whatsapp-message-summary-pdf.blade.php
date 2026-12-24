@@ -162,7 +162,7 @@ function whatsappTypeCell($stats)
 </table>
 
 <p style="font-size:7.5px; color:#555; margin-top:4px;">
-    <b>How to read the table below:</b> Total = Sent + Failed + Skipped on every row. Each category
+    <b>How to read the table below:</b> Total = Sent + Failed + Skipped + Chatbot Sessions on every row. Each category
     column shows that category's own Sent count, so those always add up to the row's Sent total.
     Delivered / Read / Not Delivered are receipts reported back by WhatsApp afterwards -- a breakdown of Sent.
 </p>
@@ -173,7 +173,7 @@ function whatsappTypeCell($stats)
 
 <table>
 
-@php $colCount = 8 + count($typeColumns); @endphp
+@php $colCount = 9 + count($typeColumns); @endphp
 
 <thead>
 <tr>
@@ -193,6 +193,7 @@ function whatsappTypeCell($stats)
     @foreach($typeColumns as $col)
     <th>{{ $col['label'] }}</th>
     @endforeach
+    <th>Chatbot Sessions</th>
 </tr>
 </thead>
 
@@ -211,6 +212,7 @@ function whatsappTypeCell($stats)
     @foreach($typeColumns as $col)
     <td class="text-end">{!! whatsappTypeCell($row['types'][$col['key']] ?? null) !!}</td>
     @endforeach
+    <td class="text-end">{{ $row['chatbot']['sessions'] }}</td>
 </tr>
 @empty
 <tr>
@@ -230,6 +232,7 @@ function whatsappTypeCell($stats)
     @foreach($typeColumns as $col)
     <td class="text-end">{!! whatsappTypeCell($grandTotal['types'][$col['key']] ?? null) !!}</td>
     @endforeach
+    <td class="text-end">{{ $grandTotal['chatbot']['sessions'] }}</td>
 </tr>
 
 </tbody>

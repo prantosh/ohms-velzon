@@ -34,6 +34,41 @@ function renderTypeCell(stats) {
     return `<td class="text-end">${sentHtml}${noteHtml}</td>`;
 }
 
+// Clicking the count opens that day's session list (number, times, outcome).
+function renderChatbotCell(stats, date) {
+    stats = stats || { sessions: 0, numbers: 0, booked: 0 };
+    if (!stats.sessions) return '<td class="text-end"><div class="text-muted">0</div></td>';
+
+    let count = date
+        ? `<a href="javascript:void(0)" class="fw-semibold text-decoration-underline view-chat-btn" data-date="${date}">${stats.sessions}</a>`
+        : `<span class="fw-semibold">${stats.sessions}</span>`;
+    let booked = stats.booked ? `<div class="small text-success">${stats.booked} booked</div>` : '';
+
+    return `<td class="text-end">${count}${booked}</td>`;
+}
+
+function renderChatSessions(sessions) {
+    let badge = {
+        'Booked': 'bg-success',
+        'Handed to Staff': 'bg-warning text-dark',
+        'In Progress': 'bg-info',
+    };
+
+    document.getElementById('chatSessionCard').style.display = sessions.length ? 'block' : 'none';
+    document.getElementById('chatSessionCount').innerText = sessions.length;
+    document.getElementById('chatSessionTableBody').innerHTML = sessions.map(s => `
+        <tr>
+            <td data-label="Started">${escapeHtml(s.start_time)}</td>
+            <td data-label="Last Message">${escapeHtml(s.last_time)}</td>
+            <td data-label="Mobile No" class="fw-semibold">${escapeHtml(s.mobile)}</td>
+            <td data-label="WhatsApp Name">${escapeHtml(s.name) || '-'}</td>
+            <td data-label="Messages Received" class="text-end">${s.messages_in}</td>
+            <td data-label="Bot Replies" class="text-end">${s.replies}</td>
+            <td data-label="Outcome"><span class="badge ${badge[s.status] ?? 'bg-secondary'}">${escapeHtml(s.status)}</span></td>
+            <td data-label="Appointment">${escapeHtml(s.appointments) || '-'}</td>
+        </tr>`).join('');
+}
+
 // Delivery receipts are a breakdown of Sent (see the "How to read" note):
 // awaiting = sent messages with no delivered/read/failed receipt yet.
 function renderDeliveryCards(prefix, totals) {
@@ -130,6 +165,10 @@ async function loadSummary() {
         th.textContent = col.label;
         headRow.insertBefore(th, actionTh);
     });
+    let chatTh = document.createElement('th');
+    chatTh.className = 'text-end dynamic-type-col';
+    chatTh.textContent = 'Chatbot Sessions';
+    headRow.insertBefore(chatTh, actionTh);
 
     let tbody = document.getElementById('summaryTableBody');
     tbody.innerHTML = '';
@@ -147,6 +186,7 @@ async function loadSummary() {
             <td class="text-end text-primary">${row.read_count}</td>
             <td class="text-end ${row.not_delivered_count > 0 ? 'text-danger fw-semibold' : ''}">${row.not_delivered_count}</td>
             ${typeCells}
+            ${renderChatbotCell(row.chatbot, row.log_date)}
             <td class="text-center">
                 <button type="button" class="btn btn-sm btn-soft-primary view-day-btn" data-date="${row.log_date}">
                     <i class="ri-eye-line"></i> View
@@ -168,6 +208,7 @@ async function loadSummary() {
         <td class="text-end">${g.read_count}</td>
         <td class="text-end">${g.not_delivered_count}</td>
         ${totalTypeCells}
+        ${renderChatbotCell(g.chatbot)}
         <td></td>
     </tr>
     `;
@@ -181,15 +222,19 @@ async function loadSummary() {
 
 document.getElementById('loadSummaryBtn').addEventListener('click', loadSummary);
 
-document.getElementById('summaryTableBody').addEventListener('click', function (e) {
+document.getElementById('summaryTableBody').addEventListener('click', async function (e) {
 
-    let btn = e.target.closest('.view-day-btn');
+    let btn = e.target.closest('.view-day-btn, .view-chat-btn');
     if (!btn) return;
 
     // Jump to the Detail tab and load that specific day.
     document.querySelector('a[href="#detailTab"]').click();
     setFlatpickrValue('detail_date-field', btn.dataset.date);
-    loadDetail();
+    await loadDetail();
+
+    if (btn.classList.contains('view-chat-btn')) {
+        document.getElementById('chatSessionCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
 });
 
 /* ==========================================================
@@ -288,7 +333,13 @@ async function loadDetail() {
     document.getElementById('detailNoDataWrap').style.display = 'none';
     document.getElementById('printDetailBtn').style.display = 'none';
 
-    if (!result.status || !result.rows.length) {
+    let chatSessions = (result.status && result.chat_sessions) || [];
+    renderChatSessions(chatSessions);
+
+    let printBtn = document.getElementById('printDetailBtn');
+    printBtn.href = `/whatsapp-message-report/print-detail?${params.toString()}`;
+
+    if (!result.status || (!result.rows.length && !chatSessions.length)) {
         document.getElementById('detailNoDataWrap').style.display = 'block';
         return;
     }
@@ -331,10 +382,8 @@ async function loadDetail() {
         `;
     });
 
-    document.getElementById('detailCard').style.display = 'block';
+    document.getElementById('detailCard').style.display = result.rows.length ? 'block' : 'none';
 
-    let printBtn = document.getElementById('printDetailBtn');
-    printBtn.href = `/whatsapp-message-report/print-detail?${params.toString()}`;
     printBtn.style.display = 'inline-block';
 }
 

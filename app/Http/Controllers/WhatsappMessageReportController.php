@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\User;
 use App\Services\ReportWhatsappDueGate;
 use App\Services\WhatsappResendService;
+use App\Support\ChatbotSessionReport;
 use App\Support\WhatsappMessageTypeRegistry;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
@@ -68,15 +69,30 @@ class WhatsappMessageReportController extends Controller
             ->orderBy('log_date')
             ->get();
 
-        $rows = $raw->groupBy('log_date')
-            ->map(fn($dayRows, $logDate) => $this->buildSummaryRow($logDate, $dayRows, $typeColumns))
-            ->values();
+        $byDate = $raw->groupBy('log_date');
+
+        // WATI charges a chatbot session like one message, so each adds 1 to
+        // Total (not to Sent/Failed/Skipped, which describe logged messages).
+        // A day with sessions but no logged message still gets a row.
+        $sessions = collect(ChatbotSessionReport::sessions($request->from_date, $request->to_date));
+        $sessionsByDate = $sessions->groupBy('log_date');
+
+        $rows = $byDate->keys()->merge($sessionsByDate->keys())->unique()->sort()->values()
+            ->map(function ($logDate) use ($byDate, $sessionsByDate, $typeColumns) {
+                $row = $this->buildSummaryRow($logDate, $byDate->get($logDate, collect()), $typeColumns);
+                $row['chatbot'] = ChatbotSessionReport::totals($sessionsByDate->get($logDate, []));
+                $row['total_count'] += $row['chatbot']['sessions'];
+
+                return $row;
+            });
 
         return response()->json([
             'status' => true,
             'type_columns' => collect($typeColumns)->map(fn($label, $key) => ['key' => $key, 'label' => $label])->values(),
             'rows' => $rows,
-            'grand_total' => $this->sumSummaryRows($rows, $typeColumns),
+            'grand_total' => $this->sumSummaryRows($rows, $typeColumns) + [
+                'chatbot' => ChatbotSessionReport::totals($sessions),
+            ],
         ]);
     }
 
@@ -157,10 +173,16 @@ class WhatsappMessageReportController extends Controller
             return $row;
         });
 
+        $chatSessions = ChatbotSessionReport::sessions($request->date, $request->date);
+
+        $summary = $this->sumDetailRows($rows);
+        $summary['total_count'] += count($chatSessions);
+
         return response()->json([
             'status' => true,
             'rows' => $rows->values(),
-            'summary' => $this->sumDetailRows($rows),
+            'summary' => $summary,
+            'chat_sessions' => $chatSessions,
         ]);
     }
 
@@ -230,6 +252,7 @@ class WhatsappMessageReportController extends Controller
             [
                 'rows' => $result['rows'],
                 'summary' => $result['summary'],
+                'chatSessions' => $result['chat_sessions'],
                 'date' => $date,
                 'printedBy' => optional(auth()->user())->name,
             ]

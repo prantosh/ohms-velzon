@@ -199,6 +199,45 @@ function whatsappSuccessRate2($sent, $failed)
 
 </table>
 
+@if(!empty($chatSessions))
+<table>
+
+<thead>
+<tr>
+    <th colspan="8" style="text-align:left; background-color:#e6e6e6;">
+        Chatbot Sessions ({{ count($chatSessions) }})
+    </th>
+</tr>
+<tr>
+    <th width="8%">Started</th>
+    <th width="10%">Last Message</th>
+    <th width="12%">Mobile No</th>
+    <th width="18%">WhatsApp Name</th>
+    <th width="8%">Messages Received</th>
+    <th width="8%">Bot Replies</th>
+    <th width="14%">Outcome</th>
+    <th>Appointment</th>
+</tr>
+</thead>
+
+<tbody>
+@foreach($chatSessions as $s)
+<tr>
+    <td>{{ $s['start_time'] }}</td>
+    <td>{{ $s['last_time'] }}</td>
+    <td>{{ $s['mobile'] }}</td>
+    <td>{{ $s['name'] ?? '-' }}</td>
+    <td class="text-end">{{ $s['messages_in'] }}</td>
+    <td class="text-end">{{ $s['replies'] }}</td>
+    <td>{{ $s['status'] }}</td>
+    <td>{{ $s['appointments'] ?: '-' }}</td>
+</tr>
+@endforeach
+</tbody>
+
+</table>
+@endif
+
 <div class="signature-section">
 
 <table border="0" style="border:none; margin:0;">

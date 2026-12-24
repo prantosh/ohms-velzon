@@ -179,7 +179,7 @@
                 </div>
 
                 <div class="alert alert-light border small mb-3">
-                    <b>How to read this table:</b> <code>Total = Sent + Failed + Skipped</code> on every row.
+                    <b>How to read this table:</b> <code>Total = Sent + Failed + Skipped + Chatbot Sessions</code> on every row.
                     Each category column below shows that category's own <b>Sent</b> count, so those always add up
                     to the row's Sent total.
                     <br>
@@ -187,6 +187,10 @@
                     <b>Read</b> are receipts WhatsApp reports back afterwards -- a breakdown of Sent, not extra
                     messages. <b>Not Delivered</b> = accepted but WhatsApp could not deliver it (e.g. number not
                     on WhatsApp). Messages sent before delivery tracking was switched on stay "Awaiting".
+                    <br>
+                    <b>Chatbot Sessions</b> counts conversations patients started with the clinic's WhatsApp
+                    number that day. WATI charges each one like a message, so each adds 1 to Total (not to Sent).
+                    Click a count to see the numbers and times.
                 </div>
 
                 <div class="card" id="summaryCard" style="display:none;">
@@ -384,6 +388,41 @@
 
                 <div id="detailNoDataWrap" class="alert alert-warning" style="display:none;">
                     No WhatsApp messages found for this date.
+                </div>
+
+                <div class="card" id="chatSessionCard" style="display:none;">
+
+                    <div class="card-header">
+                        <h5 class="card-title mb-0">Chatbot Sessions (<span id="chatSessionCount">0</span>)</h5>
+                    </div>
+
+                    <div class="card-body">
+
+                        <div class="table-responsive">
+
+                            <table class="table table-bordered align-middle table-mobile-cards">
+
+                                <thead class="table-light">
+                                    <tr>
+                                        <th width="90">Started</th>
+                                        <th width="110">Last Message</th>
+                                        <th width="120">Mobile No</th>
+                                        <th>WhatsApp Name</th>
+                                        <th width="90" class="text-end">Messages Received</th>
+                                        <th width="90" class="text-end">Bot Replies</th>
+                                        <th width="140">Outcome</th>
+                                        <th>Appointment</th>
+                                    </tr>
+                                </thead>
+
+                                <tbody id="chatSessionTableBody"></tbody>
+
+                            </table>
+
+                        </div>
+
+                    </div>
+
                 </div>
 
             </div>

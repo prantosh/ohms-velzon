@@ -37,7 +37,7 @@ class ChatbotFlowService
     private const MAX_BOOKINGS_PER_DAY = 3;
     private const MAX_MESSAGES = 40;          // inbound messages ...
     private const MESSAGE_WINDOW_MINUTES = 10; // ... within this many minutes
-    private const BOT_REMARK = 'Booked via WhatsApp chatbot';
+    public const BOT_REMARK = 'Booked via WhatsApp chatbot';
 
     public function __construct(
         private WatiService $wati,
