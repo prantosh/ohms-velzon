@@ -27,6 +27,8 @@ use Illuminate\Support\Facades\Log;
  */
 class AppointmentReassignmentService
 {
+    public const TYPE_CANCELLED_ON_REQUEST = 'APPT_CANCELLED_ON_REQUEST';
+
     private const APPOINTMENT_MODULE_CODE = 'DOCTOR_APPOINTMENT';
 
     // Matches AppointmentBookingService::FIRST_TOKEN_NO -- must stay in sync,
@@ -260,17 +262,22 @@ class AppointmentReassignmentService
     }
 
     /**
-     * WhatsApp the patients whose appointment was cancelled. Needs the WATI
-     * template named by WATI_TEMPLATE_APPT_CANCELLED (default
-     * doctor_appointment_cancelled) to exist and be approved, with
-     * placeholders: first_name, doctor_name, visit_date, visit_time.
+     * WhatsApp the patients whose appointment was cancelled. Two different
+     * messages, each with its own WATI template (which must exist and be
+     * approved, with placeholders: first_name, doctor_name, visit_date,
+     * visit_time):
+     *  - doctor on leave that date: WATI_TEMPLATE_APPT_CANCELLED
+     *    (default doctor_appointment_cancelled)
+     *  - cancelled at the patient's request: WATI_TEMPLATE_APPT_CANCELLED_REQUEST
+     *    (default doctor_appointment_cancelled_request)
+     *
+     * @param bool|null $onRequest null = decide per appointment: it is a
+     *        patient request unless the doctor is marked unavailable that date.
      */
-    public function notifyCancelledPatients(array $cancelledQueue): int
+    public function notifyCancelledPatients(array $cancelledQueue, ?bool $onRequest = null): int
     {
         $notified = 0;
         $doctorsCache = [];
-        $type = 'DOCTOR_APPOINTMENT_CANCELLED';
-        $template = env('WATI_TEMPLATE_APPT_CANCELLED', 'doctor_appointment_cancelled');
 
         foreach ($cancelledQueue as $item) {
 
@@ -279,6 +286,16 @@ class AppointmentReassignmentService
             }
 
             $doctor = $doctorsCache[$item['doctor_id']];
+
+            $isRequest = $onRequest ?? !DoctorScheduleException::where('doctor_id', $item['doctor_id'])
+                ->whereDate('exception_date', Carbon::parse($item['old_date'])->toDateString())
+                ->exists();
+
+            // message_type is a 30-character column.
+            $type = $isRequest ? self::TYPE_CANCELLED_ON_REQUEST : 'DOCTOR_APPOINTMENT_CANCELLED';
+            $template = $isRequest
+                ? env('WATI_TEMPLATE_APPT_CANCELLED_REQUEST', 'doctor_appointment_cancelled_request')
+                : env('WATI_TEMPLATE_APPT_CANCELLED', 'doctor_appointment_cancelled');
 
             if (!WhatsappAutoSendSetting::isEnabled($type)) {
                 WhatsappAutoSendSetting::logSkipped(

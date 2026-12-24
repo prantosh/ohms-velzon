@@ -41,7 +41,7 @@ class WhatsappResendService
 {
     // Types that can be resent, and why the others cannot.
     private const SUPPORTED = [
-        'APPOINTMENT', 'DOCTOR_APPOINTMENT_CANCELLED',
+        'APPOINTMENT', 'DOCTOR_APPOINTMENT_CANCELLED', 'APPT_CANCELLED_ON_REQUEST',
         'INVOICE', 'DOCTOR_VISIT_INVOICE',
         'TEST_REPORT', 'PATHOLOGY_REPORT', 'XRAY_REPORT',
         'USG_REPORT', 'CARDIOLOGY_REPORT', 'NON_PATHOLOGY_REPORT',
@@ -139,6 +139,7 @@ class WhatsappResendService
 
             case 'APPOINTMENT':
             case 'DOCTOR_APPOINTMENT_CANCELLED':
+            case 'APPT_CANCELLED_ON_REQUEST':
                 return $this->resendAppointmentMessage($row->message_type, $no);
 
             case 'INVOICE':
@@ -219,7 +220,7 @@ class WhatsappResendService
             'patient_name' => $appt->patient_name,
             'old_date' => $appt->appointment_date,
             'old_time' => Carbon::parse($appt->appointment_time)->format('h:i A'),
-        ]]);
+        ]], $type === AppointmentReassignmentService::TYPE_CANCELLED_ON_REQUEST);
 
         return ['status' => true];
     }
