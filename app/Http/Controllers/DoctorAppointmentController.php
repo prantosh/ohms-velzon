@@ -219,15 +219,28 @@ class DoctorAppointmentController extends Controller
             'cancellations' => 'required_without:assignments|array',
             'cancellations.*' => 'integer|exists:doctor_appointments,id',
             'assignments.*.appointment_id' => 'required|integer|exists:doctor_appointments,id',
-            'assignments.*.new_date' => 'required|date',
+            'assignments.*.new_date' => 'required|date|after_or_equal:today',
             'assignments.*.new_time' => 'required',
             'assignments.*.new_session_id' => 'required|integer|exists:doctor_schedule_sessions,id',
+            'context' => 'nullable|in:blackout,manual',
         ]);
 
-        $result = $this->reassignmentService->commitReassignments($request->input('assignments', []), Auth::id());
+        // 'manual' = staff picked a date's bookings by hand without blocking
+        // the date; 'blackout' (default) = opened after marking it unavailable.
+        $isManual = $request->input('context') === 'manual';
+
+        $result = $this->reassignmentService->commitReassignments(
+            $request->input('assignments', []),
+            Auth::id(),
+            $isManual ? 'Appointment reassigned manually by staff' : 'Appointment reassigned due to doctor blackout date'
+        );
         $notifiedCount = $this->reassignmentService->notifyPatients($result['committed']);
 
-        $cancelResult = $this->reassignmentService->cancelAppointments($request->input('cancellations', []), Auth::id());
+        $cancelResult = $this->reassignmentService->cancelAppointments(
+            $request->input('cancellations', []),
+            Auth::id(),
+            $isManual ? 'Appointment cancelled manually by staff' : 'Appointment cancelled due to doctor blackout date'
+        );
         $cancelNotified = $this->reassignmentService->notifyCancelledPatients($cancelResult['committed']);
 
         $message = count($result['committed']) . ' appointment(s) reassigned, ' . $notifiedCount . ' patient(s) notified via WhatsApp.';
@@ -247,6 +260,32 @@ class DoctorAppointmentController extends Controller
             'message' => $message,
             'committed' => $result['committed'],
             'failed' => $result['failed'],
+        ]);
+    }
+
+    /**
+     * Booked appointments for one doctor on one date, each with a suggested
+     * next free slot -- feeds the same reassign / cancel review screen used
+     * after a blackout, but WITHOUT marking the date unavailable. Read-only.
+     */
+    public function dateBookings(Request $request)
+    {
+        $request->validate([
+            'doctor_id' => 'required|exists:doctors,id',
+            'appointment_date' => 'required|date',
+        ]);
+
+        $appointments = DoctorAppointment::where('doctor_id', $request->doctor_id)
+            ->whereDate('appointment_date', $request->appointment_date)
+            ->where('appointment_status', 'Booked')
+            ->orderBy('token_no')
+            ->get();
+
+        return response()->json([
+            'status' => true,
+            'data' => $appointments->isEmpty()
+                ? []
+                : $this->reassignmentService->suggestReassignments((int) $request->doctor_id, $appointments),
         ]);
     }
 

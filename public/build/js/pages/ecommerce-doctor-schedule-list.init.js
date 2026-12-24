@@ -553,8 +553,14 @@ $(document).on(
 */
 
 let exceptionFlatpickr = null;
+let manageBookingsFlatpickr = null;
 let currentExceptionDoctorId = null;
 let reassignQueue = [];
+// 'blackout' = review opened for a date marked unavailable (rows default to
+// Reassign); 'manual' = staff picked a date's bookings by hand without
+// blocking it (rows default to Keep as is, so only the patients actually
+// touched get moved / cancelled).
+let reassignContext = 'blackout';
 
 function loadExceptions() {
 
@@ -596,9 +602,15 @@ function loadExceptions() {
                             ${row.reason ? `<span class="text-muted small ms-2">${escapeAttr(row.reason)}</span>` : ''}
                             ${bookedBadge}
                         </div>
-                        <button type="button" class="btn btn-sm btn-outline-success reEnableDateBtn" data-id="${row.id}">
-                            <i class="ri-arrow-go-back-line align-middle"></i> Re-enable
-                        </button>
+                        <div class="d-flex gap-2">
+                            ${row.booked_count > 0 ? `
+                            <button type="button" class="btn btn-sm btn-outline-primary manageExceptionBookingsBtn" data-date="${row.exception_date}">
+                                <i class="ri-user-shared-line align-middle"></i> Manage bookings
+                            </button>` : ''}
+                            <button type="button" class="btn btn-sm btn-outline-success reEnableDateBtn" data-id="${row.id}">
+                                <i class="ri-arrow-go-back-line align-middle"></i> Re-enable
+                            </button>
+                        </div>
                     </li>
                 `;
             });
@@ -634,6 +646,19 @@ $(document).on('click', '.unavailableDatesBtn', function () {
     } else {
 
         exceptionFlatpickr.clear();
+    }
+
+    if (!manageBookingsFlatpickr) {
+
+        manageBookingsFlatpickr = flatpickr('#manageBookingsDate', {
+            dateFormat: 'd-m-Y',
+            minDate: 'today',
+            allowInput: true
+        });
+
+    } else {
+
+        manageBookingsFlatpickr.clear();
     }
 
     loadExceptions();
@@ -731,64 +756,108 @@ $(document).on('submit', '#exceptionForm', function (e) {
 
 /*
 |--------------------------------------------------------------------------
-| REASSIGN AFFECTED APPOINTMENTS (opened automatically after marking a
-| blackout date that already had Booked appointments on it)
+| REASSIGN / CANCEL BOOKINGS (opened automatically after marking a
+| blackout date with bookings, or by hand for any date without blocking it)
 |--------------------------------------------------------------------------
 */
 
-function reassignRowHtml(row) {
+function rowHasPick(item) {
+    return !!(item.new_date && item.new_time && item.new_session_id);
+}
 
-    let statusBadge = row.new_date && row.new_time && row.new_session_id
-        ? '<span class="badge bg-success">Suggested</span>'
+function reassignStatusBadge(item) {
+
+    if (item.has_invoice) {
+        return '<span class="badge bg-secondary" title="Already invoiced -- change it from the invoice instead">Invoiced</span>';
+    }
+
+    if (item.action === 'cancel') {
+        return '<span class="badge bg-danger">Will cancel</span>';
+    }
+
+    if (item.action === 'keep') {
+        return '<span class="badge bg-light text-dark border">Keep</span>';
+    }
+
+    return rowHasPick(item)
+        ? '<span class="badge bg-success">Ready</span>'
         : '<span class="badge bg-warning text-dark">Needs pick</span>';
+}
+
+function reassignRowHtml(row) {
 
     let slotOption = row.new_time && row.new_session_id
         ? `<option value="${row.new_session_id}|${row.new_time}" selected>${escapeAttr(row.suggested_time_display || row.new_time)}</option>`
         : '<option value="">-- pick a date first --</option>';
 
+    let lockInputs = row.has_invoice || row.action !== 'reassign';
+
+    let rowClass = row.action === 'cancel' ? 'table-danger' : '';
+
+    let actionOptions = ['keep', 'reassign', 'cancel'].map(function (value) {
+        let label = { keep: 'Keep as is', reassign: 'Reassign', cancel: 'Cancel appointment' }[value];
+        return `<option value="${value}" ${row.action === value ? 'selected' : ''}>${label}</option>`;
+    }).join('');
+
     return `
-        <tr data-appointment-id="${row.appointment_id}">
+        <tr data-appointment-id="${row.appointment_id}" class="${rowClass}">
             <td>
                 ${escapeAttr(row.patient_name)}
                 <div class="text-muted small">${escapeAttr(row.patient_mobile_no)}</div>
             </td>
             <td>${row.old_date}<br><span class="text-muted small">${row.old_time_display}</span></td>
             <td>
-                <select class="form-select form-select-sm reassignActionSelect">
-                    <option value="reassign" selected>Reassign</option>
-                    <option value="cancel">Cancel appointment</option>
+                <select class="form-select form-select-sm reassignActionSelect" ${row.has_invoice ? 'disabled' : ''}>
+                    ${actionOptions}
                 </select>
             </td>
             <td>
-                <input type="date" class="form-control form-control-sm reassignDateInput" value="${row.new_date || ''}">
+                <input type="date" class="form-control form-control-sm reassignDateInput"
+                       min="${todayYmd()}" value="${row.new_date || ''}" ${lockInputs ? 'disabled' : ''}>
             </td>
             <td>
-                <select class="form-select form-select-sm reassignSlotSelect">
+                <select class="form-select form-select-sm reassignSlotSelect" ${lockInputs ? 'disabled' : ''}>
                     ${slotOption}
                 </select>
             </td>
-            <td class="reassignStatusCell">${statusBadge}</td>
+            <td class="reassignStatusCell">${reassignStatusBadge(row)}</td>
         </tr>
     `;
+}
+
+function todayYmd() {
+    let d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
 function renderReassignSummary() {
 
     let total = reassignQueue.length;
     let cancelled = reassignQueue.filter(r => r.action === 'cancel').length;
-    let suggested = reassignQueue.filter(r => r.action !== 'cancel' && r.new_date && r.new_time && r.new_session_id).length;
+    let kept = reassignQueue.filter(r => r.action === 'keep').length;
+    let ready = reassignQueue.filter(r => r.action === 'reassign' && rowHasPick(r)).length;
 
     $('#reassignCountTotal').text(total);
-    $('#reassignCountSuggested').text(suggested);
-    $('#reassignCountManual').text(total - cancelled - suggested);
+    $('#reassignCountSuggested').text(ready);
+    $('#reassignCountManual').text(total - cancelled - kept - ready);
     $('#reassignCountCancel').text(cancelled);
+    $('#reassignCountKeep').text(kept);
 }
 
-function openReassignModal(affectedAppointments) {
+/**
+ * @param {Array}  affectedAppointments rows from suggestReassignments()
+ * @param {string} context 'blackout' | 'manual'
+ * @param {string} dateLabel date shown in the heading (manual mode)
+ */
+function openReassignModal(affectedAppointments, context, dateLabel) {
+
+    reassignContext = context || 'blackout';
+
+    let defaultAction = reassignContext === 'manual' ? 'keep' : 'reassign';
 
     reassignQueue = affectedAppointments.map(function (row) {
         return Object.assign({}, row, {
-            action: 'reassign',
+            action: row.has_invoice ? 'keep' : defaultAction,
             new_date: row.suggested_date,
             new_time: row.suggested_time,
             new_session_id: row.suggested_session_id
@@ -796,6 +865,27 @@ function openReassignModal(affectedAppointments) {
     });
 
     $('#reassignDoctorName').text($('#exceptionDoctorName').text());
+
+    if (reassignContext === 'manual') {
+
+        $('#reassignModalHeading').text('Manage Bookings on ' + (dateLabel || ''));
+        $('#reassignModalIntro').text(
+            'This date stays open for booking. Every patient is set to "Keep as is" -- change the Action ' +
+            'for only the patients you want to reassign or cancel. Each row is pre-filled with the next ' +
+            'available slot if you choose Reassign. Nothing is changed or sent until you click "Confirm & Notify".'
+        );
+
+    } else {
+
+        $('#reassignModalHeading').text('Reassign Affected Appointments');
+        $('#reassignModalIntro').text(
+            'Each row below is pre-filled with the next available slot for that patient. ' +
+            'Review and adjust any row before confirming -- nothing is changed or sent until ' +
+            'you click "Confirm & Notify".'
+        );
+    }
+
+    $('#reassignSetAll').val('');
 
     let html = reassignQueue.map(reassignRowHtml).join('');
     $('#reassignTableBody').html(html);
@@ -807,26 +897,117 @@ function openReassignModal(affectedAppointments) {
     ).show();
 }
 
+function applyReassignAction(row, queueItem, action) {
+
+    if (queueItem.has_invoice) return;
+
+    queueItem.action = action;
+
+    row.find('.reassignActionSelect').val(action);
+    row.find('.reassignDateInput, .reassignSlotSelect').prop('disabled', action !== 'reassign');
+    row.toggleClass('table-danger', action === 'cancel');
+    row.find('.reassignStatusCell').html(reassignStatusBadge(queueItem));
+}
+
 $(document).on('change', '.reassignActionSelect', function () {
 
     let row = $(this).closest('tr');
     let queueItem = reassignQueue.find(r => r.appointment_id === row.data('appointment-id'));
     if (!queueItem) return;
 
-    let isCancel = $(this).val() === 'cancel';
-    queueItem.action = isCancel ? 'cancel' : 'reassign';
-
-    row.find('.reassignDateInput, .reassignSlotSelect').prop('disabled', isCancel);
-    row.toggleClass('table-danger', isCancel);
-
-    row.find('.reassignStatusCell').html(
-        isCancel
-            ? '<span class="badge bg-danger">Will cancel</span>'
-            : (queueItem.new_date && queueItem.new_time && queueItem.new_session_id
-                ? '<span class="badge bg-success">Suggested</span>'
-                : '<span class="badge bg-warning text-dark">Needs pick</span>')
-    );
+    applyReassignAction(row, queueItem, $(this).val());
     renderReassignSummary();
+});
+
+$(document).on('change', '#reassignSetAll', function () {
+
+    let action = $(this).val();
+    if (!action) return;
+
+    $('#reassignTableBody tr').each(function () {
+        let row = $(this);
+        let queueItem = reassignQueue.find(r => r.appointment_id === row.data('appointment-id'));
+        if (queueItem) applyReassignAction(row, queueItem, action);
+    });
+
+    renderReassignSummary();
+});
+
+/*
+| Load a date's Booked appointments into the review modal WITHOUT marking the
+| date unavailable (manual), or for an already-blocked date (blackout).
+*/
+function loadDateBookings(dateYmd, context) {
+
+    Swal.fire({
+        title: "Loading bookings....",
+        text: "Please wait",
+        allowOutsideClick: false,
+        allowEscapeKey: false,
+        showConfirmButton: false,
+        didOpen: function () {
+            Swal.showLoading();
+        }
+    });
+
+    $.ajax({
+        url: '/doctor-appointments/date-bookings',
+        type: 'POST',
+        data: {
+            doctor_id: currentExceptionDoctorId,
+            appointment_date: dateYmd,
+            _token: $('meta[name="csrf-token"]').attr('content')
+        },
+        success: function (response) {
+
+            let rows = (response && response.data) || [];
+
+            if (!rows.length) {
+                Swal.fire({
+                    icon: 'info',
+                    title: 'No bookings',
+                    text: `There are no booked appointments for this doctor on ${dateYmd}.`
+                });
+                return;
+            }
+
+            Swal.close();
+            openReassignModal(rows, context, dateYmd);
+        },
+        error: function (xhr) {
+
+            let message = "Unable to load bookings. Please try again.";
+
+            if (xhr.status === 422 && xhr.responseJSON && xhr.responseJSON.errors) {
+                message = Object.values(xhr.responseJSON.errors).flat().join("\n");
+            }
+
+            Swal.fire({ icon: "error", title: "Failed", text: message });
+        }
+    });
+}
+
+$(document).on('click', '#manageBookingsBtn', function () {
+
+    let selected = manageBookingsFlatpickr ? manageBookingsFlatpickr.selectedDates : [];
+
+    if (!selected.length) {
+        Swal.fire({
+            icon: 'warning',
+            title: 'Pick a date',
+            text: 'Choose the date whose bookings you want to reschedule or cancel.'
+        });
+        return;
+    }
+
+    let d = selected[0];
+    let ymd = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+    loadDateBookings(ymd, 'manual');
+});
+
+$(document).on('click', '.manageExceptionBookingsBtn', function () {
+    loadDateBookings($(this).data('date'), 'blackout');
 });
 
 $(document).on('change', '.reassignDateInput', function () {
@@ -845,7 +1026,7 @@ $(document).on('change', '.reassignDateInput', function () {
         queueItem.new_time = null;
         queueItem.new_session_id = null;
         select.html('<option value="">-- pick a date first --</option>');
-        statusCell.html('<span class="badge bg-warning text-dark">Needs pick</span>');
+        statusCell.html(reassignStatusBadge(queueItem));
         renderReassignSummary();
         return;
     }
@@ -885,7 +1066,7 @@ $(document).on('change', '.reassignDateInput', function () {
                 queueItem.new_date = newDate;
                 queueItem.new_time = null;
                 queueItem.new_session_id = null;
-                statusCell.html('<span class="badge bg-warning text-dark">Needs pick</span>');
+                statusCell.html(reassignStatusBadge(queueItem));
                 renderReassignSummary();
                 return;
             }
@@ -900,7 +1081,7 @@ $(document).on('change', '.reassignDateInput', function () {
             queueItem.new_date = newDate;
             queueItem.new_time = first.value;
             queueItem.new_session_id = first.session_id;
-            statusCell.html('<span class="badge bg-success">Suggested</span>');
+            statusCell.html(reassignStatusBadge(queueItem));
             renderReassignSummary();
         },
         error: function () {
@@ -920,25 +1101,22 @@ $(document).on('change', '.reassignSlotSelect', function () {
     queueItem.new_session_id = parts[0] || null;
     queueItem.new_time = parts[1] || null;
 
-    row.find('.reassignStatusCell').html(
-        queueItem.new_date && queueItem.new_time && queueItem.new_session_id
-            ? '<span class="badge bg-success">Suggested</span>'
-            : '<span class="badge bg-warning text-dark">Needs pick</span>'
-    );
+    row.find('.reassignStatusCell').html(reassignStatusBadge(queueItem));
     renderReassignSummary();
 });
 
 $(document).on('click', '#confirmReassignBtn', function () {
 
-    let toCancel = reassignQueue.filter(r => r.action === 'cancel');
-    let ready = reassignQueue.filter(r => r.action !== 'cancel' && r.new_date && r.new_time && r.new_session_id);
-    let skipped = reassignQueue.filter(r => r.action !== 'cancel' && !(r.new_date && r.new_time && r.new_session_id));
+    let toCancel = reassignQueue.filter(r => r.action === 'cancel' && !r.has_invoice);
+    let ready = reassignQueue.filter(r => r.action === 'reassign' && !r.has_invoice && rowHasPick(r));
+    let skipped = reassignQueue.filter(r => r.action === 'reassign' && !r.has_invoice && !rowHasPick(r));
+    let kept = reassignQueue.filter(r => r.action === 'keep' || r.has_invoice);
 
     if (!ready.length && !toCancel.length) {
         Swal.fire({
             icon: 'warning',
             title: 'Nothing to do',
-            text: 'Pick a date and slot, or choose Cancel appointment, for at least one row first.'
+            text: 'Set at least one patient to Reassign (with a date and slot) or Cancel appointment first.'
         });
         return;
     }
@@ -946,7 +1124,7 @@ $(document).on('click', '#confirmReassignBtn', function () {
     let proceed = function () {
 
         Swal.fire({
-            title: "Reassigning....",
+            title: "Saving....",
             text: "Please wait",
             allowOutsideClick: false,
             allowEscapeKey: false,
@@ -970,6 +1148,7 @@ $(document).on('click', '#confirmReassignBtn', function () {
                     };
                 }),
                 cancellations: toCancel.map(r => r.appointment_id),
+                context: reassignContext,
                 _token: $('meta[name="csrf-token"]').attr('content')
             },
             success: function (response) {
@@ -994,22 +1173,32 @@ $(document).on('click', '#confirmReassignBtn', function () {
         });
     };
 
-    if (skipped.length) {
+    // Always confirm -- this moves/cancels real bookings and WhatsApps patients.
+    let lines = [];
+    if (ready.length) lines.push(`${ready.length} will be reassigned`);
+    if (toCancel.length) lines.push(`${toCancel.length} will be cancelled`);
 
-        Swal.fire({
-            icon: 'warning',
-            title: `${skipped.length} appointment(s) will be left as-is`,
-            text: 'They have no date/slot picked and will stay on the unavailable date. Continue with the rest?',
-            showCancelButton: true,
-            confirmButtonText: 'Yes, continue'
-        }).then(function (result) {
-            if (result.isConfirmed) proceed();
-        });
-
-    } else {
-
-        proceed();
+    let leftAsIs = skipped.length + kept.length;
+    if (leftAsIs) {
+        lines.push(
+            reassignContext === 'manual'
+                ? `${leftAsIs} will be left as booked`
+                : `${leftAsIs} will be left on the unavailable date`
+        );
     }
+    if (skipped.length) {
+        lines.push(`(${skipped.length} set to Reassign have no date/slot picked)`);
+    }
+
+    Swal.fire({
+        icon: (skipped.length || (leftAsIs && reassignContext !== 'manual')) ? 'warning' : 'question',
+        title: 'Confirm changes?',
+        html: lines.map(l => escapeAttr(l)).join('<br>') + '<br><br>Affected patients will be notified via WhatsApp.',
+        showCancelButton: true,
+        confirmButtonText: 'Yes, confirm'
+    }).then(function (result) {
+        if (result.isConfirmed) proceed();
+    });
 });
 
 $(document).on('click', '.reEnableDateBtn', function () {

@@ -17,9 +17,9 @@ use Illuminate\Support\Facades\Log;
 /**
  * Suggests and commits bulk reassignment of Booked appointments that got
  * caught by a newly-added doctor schedule exception (blackout date) --
- * triggered from DoctorScheduleExceptionController::store(), not a
- * general-purpose "reschedule any appointment" feature (no such feature
- * exists elsewhere in this app yet). Deliberately NOT built on top of
+ * triggered from DoctorScheduleExceptionController::store() -- and of
+ * Booked appointments on any date the staff pick by hand (without blocking
+ * that date), via DoctorAppointmentController::dateBookings(). Deliberately NOT built on top of
  * AppointmentBookingService::book(), which matches/creates bookings by
  * patient identity and isn't safe to point at a specific existing row --
  * feeding it a reassignment risks silently merging into an unrelated
@@ -54,9 +54,20 @@ class AppointmentReassignmentService
 
         $queue = [];
 
+        $affectedAppointments = collect($affectedAppointments);
+
+        // commit/cancel both refuse invoiced appointments -- flag them up
+        // front so the review screen can lock those rows instead.
+        $invoicedIds = Invoice::whereIn('appointment_id', $affectedAppointments->pluck('id'))
+            ->pluck('appointment_id')
+            ->flip();
+
         foreach ($affectedAppointments as $appointment) {
 
-            $slot = $this->findNextAvailableSlot($doctorId, $appointment->appointment_date, $batchUsage);
+            // Invoiced rows can't be moved, so don't let them claim a slot.
+            $slot = $invoicedIds->has($appointment->id)
+                ? null
+                : $this->findNextAvailableSlot($doctorId, $appointment->appointment_date, $batchUsage);
 
             $queue[] = [
                 'appointment_id' => $appointment->id,
@@ -71,6 +82,7 @@ class AppointmentReassignmentService
                 'suggested_time_display' => $slot['display'] ?? null,
                 'suggested_session_id' => $slot['session_id'] ?? null,
                 'no_slot_found' => $slot === null,
+                'has_invoice' => $invoicedIds->has($appointment->id),
             ];
 
             if ($slot) {
@@ -116,8 +128,11 @@ class AppointmentReassignmentService
      * @param array $assignments each: ['appointment_id','new_date','new_time','new_session_id']
      * @return array{committed: array, failed: array}
      */
-    public function commitReassignments(array $assignments, ?int $updatedBy): array
-    {
+    public function commitReassignments(
+        array $assignments,
+        ?int $updatedBy,
+        string $auditReason = 'Appointment reassigned due to doctor blackout date'
+    ): array {
         $committed = [];
         $failed = [];
 
@@ -164,7 +179,7 @@ class AppointmentReassignmentService
                 continue;
             }
 
-            $saved = $this->saveWithRetry($appointment, $session, $assignment['new_date'], $assignment['new_time'], $updatedBy);
+            $saved = $this->saveWithRetry($appointment, $session, $assignment['new_date'], $assignment['new_time'], $updatedBy, $auditReason);
 
             if (!$saved) {
                 $failed[] = ['appointment_id' => $appointment->id, 'reason' => 'Could not reassign right now, please retry.'];
@@ -194,8 +209,11 @@ class AppointmentReassignmentService
      * @param array<int> $appointmentIds
      * @return array{committed: array, failed: array}
      */
-    public function cancelAppointments(array $appointmentIds, ?int $updatedBy): array
-    {
+    public function cancelAppointments(
+        array $appointmentIds,
+        ?int $updatedBy,
+        string $auditReason = 'Appointment cancelled due to doctor blackout date'
+    ): array {
         $committed = [];
         $failed = [];
 
@@ -225,7 +243,7 @@ class AppointmentReassignmentService
                 $appointment,
                 $oldData,
                 $appointment->only($appointment->getFillable()),
-                'Appointment cancelled due to doctor blackout date'
+                $auditReason
             );
 
             $committed[] = [
@@ -327,6 +345,7 @@ class AppointmentReassignmentService
         string $newDate,
         string $newTime,
         ?int $updatedBy,
+        string $auditReason,
         int $attemptsLeft = 3
     ): ?array {
 
@@ -363,7 +382,7 @@ class AppointmentReassignmentService
                     $appointment,
                     $oldData,
                     $appointment->only($appointment->getFillable()),
-                    'Appointment reassigned due to doctor blackout date'
+                    $auditReason
                 );
 
                 return ['old_date' => $oldDate, 'old_time' => $oldTimeDisplay];

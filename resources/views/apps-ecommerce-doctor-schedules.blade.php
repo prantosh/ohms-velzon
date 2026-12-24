@@ -473,6 +473,31 @@
 
                 <hr>
 
+                <label class="form-label mb-1">Reschedule / cancel bookings (date stays open)</label>
+                <div class="text-muted small mb-2">
+                    Move or cancel individual patients' visits on a date without blocking the doctor's schedule
+                    for that day.
+                </div>
+
+                <div class="row g-2 align-items-end mb-3">
+
+                    <div class="col-md-5">
+                        <input type="text"
+                               id="manageBookingsDate"
+                               class="form-control"
+                               placeholder="Pick a date">
+                    </div>
+
+                    <div class="col-md-3">
+                        <button type="button" id="manageBookingsBtn" class="btn btn-soft-primary w-100">
+                            <i class="ri-calendar-event-line align-middle"></i> Show bookings
+                        </button>
+                    </div>
+
+                </div>
+
+                <hr>
+
                 <label class="form-label">Currently unavailable (upcoming)</label>
 
                 <div id="exceptionList"></div>
@@ -513,7 +538,7 @@
             <div class="modal-header">
 
                 <h5 class="modal-title">
-                    Reassign Affected Appointments -- <span id="reassignDoctorName"></span>
+                    <span id="reassignModalHeading">Reassign Affected Appointments</span> -- <span id="reassignDoctorName"></span>
                 </h5>
 
                 <button
@@ -528,9 +553,11 @@
 
                 <div class="alert alert-info py-2 px-3 mb-3">
                     <i class="ri-information-line align-middle me-1"></i>
-                    Each row below is pre-filled with the next available slot for that patient.
-                    Review and adjust any row before confirming -- nothing is changed or sent until
-                    you click "Confirm &amp; Notify".
+                    <span id="reassignModalIntro">
+                        Each row below is pre-filled with the next available slot for that patient.
+                        Review and adjust any row before confirming -- nothing is changed or sent until
+                        you click "Confirm &amp; Notify".
+                    </span>
                 </div>
 
                 <div class="d-flex flex-wrap gap-2 mb-3" id="reassignSummaryRibbon">
@@ -540,7 +567,7 @@
                     </div>
 
                     <div class="alert alert-success py-1 px-3 mb-0">
-                        Auto-suggested: <strong id="reassignCountSuggested">0</strong>
+                        Ready to reassign: <strong id="reassignCountSuggested">0</strong>
                     </div>
 
                     <div class="alert alert-warning py-1 px-3 mb-0">
@@ -549,6 +576,20 @@
 
                     <div class="alert alert-danger py-1 px-3 mb-0">
                         To cancel: <strong id="reassignCountCancel">0</strong>
+                    </div>
+
+                    <div class="alert alert-light border py-1 px-3 mb-0">
+                        Keep as is: <strong id="reassignCountKeep">0</strong>
+                    </div>
+
+                    <div class="ms-auto d-flex align-items-center gap-2">
+                        <label class="small text-muted mb-0 text-nowrap" for="reassignSetAll">Set all rows to</label>
+                        <select id="reassignSetAll" class="form-select form-select-sm">
+                            <option value="">--</option>
+                            <option value="keep">Keep as is</option>
+                            <option value="reassign">Reassign</option>
+                            <option value="cancel">Cancel appointment</option>
+                        </select>
                     </div>
 
                 </div>

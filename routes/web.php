@@ -297,6 +297,10 @@ Route::middleware(['auth'])->group(function () {
         [DoctorAppointmentController::class, 'bulkReassign']
     )->name('doctor-appointments.bulk-reassign');
     Route::post(
+        '/doctor-appointments/date-bookings',
+        [DoctorAppointmentController::class, 'dateBookings']
+    )->name('doctor-appointments.date-bookings');
+    Route::post(
         '/doctor-appointments/get-total-patients',
         [DoctorAppointmentController::class, 'getTotalPatients']
     );
