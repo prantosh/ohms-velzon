@@ -211,6 +211,11 @@ class PartialInvoiceCancellationService
                 : max(0, (float) ($r->payment_value ?? 0) - (float) ($r->doctor_payment_waived_amount ?? 0))
         ), 2);
 
+        // every validation has passed; only one request may go further
+        if (!$invoice->claimCancellation()) {
+            throw new \RuntimeException('This invoice has already been cancelled.');
+        }
+
         // ---- new invoice --------------------------------------------------
         $newNo = $this->nextInvoiceNo($userId);
 

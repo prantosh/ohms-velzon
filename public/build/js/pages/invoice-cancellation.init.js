@@ -292,17 +292,29 @@ document.getElementById('btnConfirmCancel').addEventListener('click', async func
         cancellation_remarks: remarks
     };
 
-    const response = await fetch('/invoice-cancellation/cancel', {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-            'X-CSRF-TOKEN': csrfToken(),
-            'Accept': 'application/json'
-        },
-        body: JSON.stringify(payload)
-    });
+    // one request at a time: extra clicks must not send it again
+    this.disabled = true;
 
-    const result = await response.json();
+    let response, result;
+
+    try {
+        response = await fetch('/invoice-cancellation/cancel', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-TOKEN': csrfToken(),
+                'Accept': 'application/json'
+            },
+            body: JSON.stringify(payload)
+        });
+
+        result = await response.json();
+    } catch (e) {
+        Swal.fire({ icon: 'error', title: 'Error', text: 'No reply from the server. Search the invoice again to see whether it was cancelled.' });
+        return;
+    } finally {
+        this.disabled = false;
+    }
 
     if (!response.ok || !result.status) {
 

@@ -98,4 +98,19 @@ class Invoice extends Model
         'superseded_by_invoice_no',
         'is_modified_invoice',
     ];
+
+    /**
+     * Atomically marks this invoice cancelled. Returns false if another
+     * request already did. invoices is MyISAM (no transactions or row
+     * locks), so this single conditional UPDATE is the only guard against
+     * simultaneous requests refunding the same invoice twice. Call it
+     * after every validation and before any money is recorded.
+     */
+    public function claimCancellation(): bool
+    {
+        return static::query()
+            ->whereKey($this->getKey())
+            ->where(fn ($q) => $q->whereNull('cancelled')->orWhere('cancelled', '!=', 'Y'))
+            ->update(['cancelled' => 'Y']) === 1;
+    }
 }

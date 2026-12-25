@@ -904,6 +904,16 @@ class DoctorVisitInvoiceController extends Controller
                 + ($invoice->paid_amount_1 ?? 0)
                 + ($invoice->paid_amount_2 ?? 0);
 
+            if (!$invoice->claimCancellation()) {
+
+                DB::rollBack();
+
+                return response()->json([
+                    'status' => false,
+                    'message' => 'Invoice already cancelled'
+                ]);
+            }
+
             \App\Support\DailyTransactionRecorder::insert([
 
                 'transaction_date' => now()->format('Y-m-d'),
