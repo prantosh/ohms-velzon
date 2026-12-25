@@ -7,6 +7,7 @@ use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use App\Support\ReplacedInvoiceLines;
 
 class MonthlyReconciliationReportController extends Controller
 {
@@ -263,11 +264,13 @@ class MonthlyReconciliationReportController extends Controller
             ->values();
 
         $weightMaps = $this->buildInvoiceWeightMaps($invoiceNosNeedingWeights);
+        // money received on a replaced invoice also paid for the lines that moved to its replacement
+        $receivedWeights = array_replace($weightMaps, ReplacedInvoiceLines::receivedWeights($invoiceNosNeedingWeights));
 
         foreach ($transactions as $t) {
             $weights = $t->invoice_type === 'DOCTOR_VISIT'
                 ? [$this->doctorVisitItemCode($month, $year, $t->doctor_specialisation_code) => 1.0]
-                : ($weightMaps[$t->invoice_no] ?? [self::UNCATEGORIZED => 1.0]);
+                : (($t->transaction_type === 'RECEIVED' ? $receivedWeights : $weightMaps)[$t->invoice_no] ?? [self::UNCATEGORIZED => 1.0]);
 
             $isCash = $t->payment_mode === 'Cash';
 

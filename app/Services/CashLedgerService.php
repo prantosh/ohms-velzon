@@ -4,6 +4,7 @@ namespace App\Services;
 
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
+use App\Support\ReplacedInvoiceLines;
 
 /**
  * Shared cash-reconciliation logic for a single staff user over a date
@@ -224,6 +225,11 @@ class CashLedgerService
         $weightMaps = $this->buildCategoryWeightMaps(
             $invoices->where('invoice_type', '!=', 'DOCTOR_VISIT')->pluck('invoice_no')->values()
         );
+        // money received on a replaced invoice also paid for the lines that moved to its replacement
+        $receivedWeights = array_replace($weightMaps, ReplacedInvoiceLines::receivedWeights(
+            $invoices->where('invoice_type', '!=', 'DOCTOR_VISIT')->pluck('invoice_no'),
+            self::UNCATEGORIZED_ITEM
+        ));
 
         // Dental/Eye doctors' visit invoices are reported under Dental/Eye
         // (same rule as the Detail Transaction group breakdown).
@@ -244,13 +250,13 @@ class CashLedgerService
             return self::DOCTOR_VISIT_ITEM_CODE;
         };
 
-        $weightsForInvoice = function ($invoice, $date) use ($weightMaps, $doctorVisitItemCode) {
+        $weightsForInvoice = function ($invoice, $date, $maps) use ($doctorVisitItemCode) {
 
             if ($invoice->invoice_type === 'DOCTOR_VISIT') {
                 return [$doctorVisitItemCode($invoice->invoice_no, $date) => 1.0];
             }
 
-            return $weightMaps[$invoice->invoice_no] ?? [self::UNCATEGORIZED_ITEM => 1.0];
+            return $maps[$invoice->invoice_no] ?? [self::UNCATEGORIZED_ITEM => 1.0];
         };
 
         foreach ($receivedTxns as $txn) {
@@ -263,7 +269,7 @@ class CashLedgerService
 
             $column = $txn->payment_mode === 'Cash' ? 'cash_collected' : 'non_cash_collected';
 
-            foreach ($weightsForInvoice($invoice, $txn->transaction_date) as $itemCode => $share) {
+            foreach ($weightsForInvoice($invoice, $txn->transaction_date, $receivedWeights) as $itemCode => $share) {
                 $this->addCategoryAmount($totals, $itemCode, $column, (float) $txn->received_amount * $share);
             }
         }
@@ -283,7 +289,7 @@ class CashLedgerService
                 continue;
             }
 
-            foreach ($weightsForInvoice($invoice, $refund->transaction_date) as $itemCode => $share) {
+            foreach ($weightsForInvoice($invoice, $refund->transaction_date, $weightMaps) as $itemCode => $share) {
                 $this->addCategoryAmount($totals, $itemCode, 'refund', (float) $refund->refund_amount * $share);
             }
         }
@@ -786,6 +792,7 @@ class CashLedgerService
             ->pluck('due_amount', 'invoice_no');
 
         $categoryByInvoiceNo = $this->resolveLedgerCategories($ledger);
+        $receivedCategoryByInvoiceNo = $this->receivedCategoriesOfReplacedInvoices($ledger);
 
         foreach ($ledger as &$row) {
 
@@ -807,6 +814,10 @@ class CashLedgerService
             // Summary" already shows elsewhere on this same dashboard.
             if (isset($categoryByInvoiceNo[$row['invoice_no']])) {
                 $row['category'] = $categoryByInvoiceNo[$row['invoice_no']];
+            }
+
+            if ($row['type'] === 'Collection' && isset($receivedCategoryByInvoiceNo[$row['invoice_no']])) {
+                $row['category'] = $receivedCategoryByInvoiceNo[$row['invoice_no']];
             }
         }
         unset($row);
@@ -988,6 +999,8 @@ class CashLedgerService
             ->get(['invoice_no', 'item_code', 'item_description', 'amount'])
             ->groupBy('invoice_no');
 
+        $receivedByInvoice = ReplacedInvoiceLines::received($invoiceNos);
+
         $itemToGroupId = DB::table('reporting_group_items')->pluck('reporting_group_id', 'item_code');
 
         $groupNames = DB::table('reporting_groups')->pluck('group_name', 'id');
@@ -1013,7 +1026,8 @@ class CashLedgerService
 
             $amount = (float) $row['amount'];
 
-            $items = $detailsByInvoice->get($row['invoice_no'], collect());
+            $items = ($row['type'] === 'Collection' ? $receivedByInvoice->get($row['invoice_no']) : null)
+                ?? $detailsByInvoice->get($row['invoice_no'], collect());
 
             $totalLineAmount = $items->sum('amount');
 
@@ -1090,6 +1104,26 @@ class CashLedgerService
             ->all();
 
         return $breakdown;
+    }
+
+    /**
+     * Category label for the collection rows of replaced invoices: every
+     * category the money paid for, not only the cancelled ones.
+     *
+     * @return array<string,string> [invoice_no => item_name list]
+     */
+    private function receivedCategoriesOfReplacedInvoices(array $ledger): array
+    {
+        $itemCodeToName = DB::table('invoice_item_masters')->pluck('item_name', 'item_code');
+
+        return ReplacedInvoiceLines::received(collect($ledger)->pluck('invoice_no'))
+            ->map(fn($lines) => $lines->pluck('item_code')
+                ->map(fn($code) => $itemCodeToName[$code] ?? null)
+                ->filter()
+                ->unique()
+                ->implode(', '))
+            ->filter()
+            ->all();
     }
 
     /**

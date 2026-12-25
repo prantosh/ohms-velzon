@@ -6,6 +6,7 @@ use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use App\Support\ReplacedInvoiceLines;
 
 /**
  * Single-day, all-users financial summary sliced by Reporting Group, with
@@ -351,6 +352,8 @@ class ReportingGroupSummaryReportController extends Controller
             ->values();
 
         $weightMaps = $this->buildInvoiceWeightMaps($invoiceNosNeedingWeights);
+        // money received on a replaced invoice also paid for the lines that moved to its replacement
+        $receivedWeights = array_replace($weightMaps, ReplacedInvoiceLines::receivedWeights($invoiceNosNeedingWeights));
 
         foreach ($transactions as $t) {
 
@@ -359,7 +362,7 @@ class ReportingGroupSummaryReportController extends Controller
 
             $weights = $t->invoice_type === 'DOCTOR_VISIT'
                 ? [self::FALLBACK_ITEM_CODE_BY_INVOICE_TYPE['DOCTOR_VISIT'] => 1.0]
-                : ($weightMaps[$t->invoice_no] ?? [null => 1.0]);
+                : (($t->transaction_type === 'RECEIVED' ? $receivedWeights : $weightMaps)[$t->invoice_no] ?? [null => 1.0]);
 
             $isCash = $t->payment_mode === 'Cash';
 

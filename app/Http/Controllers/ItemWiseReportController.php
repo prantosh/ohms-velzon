@@ -8,6 +8,7 @@ use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use App\Support\ReplacedInvoiceLines;
 
 /**
  * Merged dashboard for what used to be two separate pages: an all-items
@@ -347,11 +348,13 @@ class ItemWiseReportController extends Controller
             ->values();
 
         $weightMaps = $this->buildInvoiceWeightMaps($invoiceNosNeedingWeights);
+        // money received on a replaced invoice also paid for the lines that moved to its replacement
+        $receivedWeights = array_replace($weightMaps, ReplacedInvoiceLines::receivedWeights($invoiceNosNeedingWeights, self::UNCATEGORIZED));
 
         foreach ($transactions as $t) {
             $weights = $t->invoice_type === 'DOCTOR_VISIT'
                 ? [self::DOCTOR_VISIT_ITEM_CODE => 1.0]
-                : ($weightMaps[$t->invoice_no] ?? [self::UNCATEGORIZED => 1.0]);
+                : (($t->transaction_type === 'RECEIVED' ? $receivedWeights : $weightMaps)[$t->invoice_no] ?? [self::UNCATEGORIZED => 1.0]);
 
             $isCash = $t->payment_mode === 'Cash';
 
