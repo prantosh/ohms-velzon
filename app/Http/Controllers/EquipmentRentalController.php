@@ -532,6 +532,16 @@ class EquipmentRentalController extends Controller
 
             $oldInvoiceData = $invoice->only($invoice->getFillable());
 
+            if (!$invoice->claimReturn()) {
+
+                DB::rollBack();
+
+                return response()->json([
+                    'status' => false,
+                    'message' => 'This rental has already been returned or cancelled.'
+                ], 422);
+            }
+
             $invoice->update([
                 'status' => 'Returned',
                 'updated_by' => Auth::id()
@@ -727,6 +737,16 @@ class EquipmentRentalController extends Controller
                 ->first();
 
             $oldInvoiceData = $invoice->only($invoice->getFillable());
+
+            if (!$invoice->claimCancellation()) {
+
+                DB::rollBack();
+
+                return response()->json([
+                    'status' => false,
+                    'message' => 'This invoice has already been cancelled.'
+                ], 422);
+            }
 
             $invoice->update([
                 'status' => 'Cancelled',

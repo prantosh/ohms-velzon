@@ -2960,6 +2960,16 @@ class DiagnosticInvoiceController extends Controller
 
             $oldInvoiceData = $invoice->only($invoice->getFillable());
 
+            if (!$invoice->claimCancellation()) {
+
+                DB::rollBack();
+
+                return response()->json([
+                    'status' => false,
+                    'message' => 'Invoice already cancelled'
+                ]);
+            }
+
             $invoice->cancelled = 'Y';
 
             $invoice->cancelled_by =

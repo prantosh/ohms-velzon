@@ -113,4 +113,23 @@ class Invoice extends Model
             ->where(fn ($q) => $q->whereNull('cancelled')->orWhere('cancelled', '!=', 'Y'))
             ->update(['cancelled' => 'Y']) === 1;
     }
+
+    /** Same guard as claimCancellation(), for returning a rental. */
+    public function claimReturn(): bool
+    {
+        return static::query()
+            ->whereKey($this->getKey())
+            ->where('status', 'Issued')
+            ->update(['status' => 'Returned']) === 1;
+    }
+
+    /** Same guard as claimCancellation(), for waiving a doctor visit fee. */
+    public function claimFeeWaiver(): bool
+    {
+        return static::query()
+            ->whereKey($this->getKey())
+            ->where(fn ($q) => $q->whereNull('cancelled')->orWhere('cancelled', '!=', 'Y'))
+            ->where(fn ($q) => $q->whereNull('fee_waived')->orWhere('fee_waived', false))
+            ->update(['fee_waived' => true]) === 1;
+    }
 }

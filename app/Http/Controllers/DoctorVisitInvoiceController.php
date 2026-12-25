@@ -1327,6 +1327,10 @@ class DoctorVisitInvoiceController extends Controller
                 ? $paid
                 : max(0, (float) $invoice->total_amount - (float) $invoice->discount);
 
+            if (!$invoice->claimFeeWaiver()) {
+                return $this->waiveError('The fee on this invoice has already been waived.');
+            }
+
             if ($paid > 0) {
 
                 \App\Support\DailyTransactionRecorder::insert([

@@ -270,6 +270,16 @@ class IncomeController extends Controller
 
             $oldData = $invoice->only($invoice->getFillable());
 
+            if (!$invoice->claimCancellation()) {
+
+                DB::rollBack();
+
+                return response()->json([
+                    'status' => false,
+                    'message' => 'This entry has already been cancelled.'
+                ], 422);
+            }
+
             $invoice->update([
                 'status' => 'Cancelled',
                 'cancelled' => 'Y',
