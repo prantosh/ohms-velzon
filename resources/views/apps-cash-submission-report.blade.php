@@ -302,6 +302,24 @@
 
                 <div class="alert alert-info mt-2 mb-0" id="categoryTransferNote" style="display:none;"></div>
 
+                <div id="categoryHandover" class="mt-3" style="display:none;">
+                    <h6>Cash To Hand Over By Category</h6>
+                    <div class="table-responsive">
+                        <table class="table table-bordered align-middle mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Category</th>
+                                    <th width="160">Amount To Deposit</th>
+                                    <th width="180">Received (+) / Given (-) Colleague</th>
+                                    <th width="200">Covered By (+) / Used For (-) Other Category</th>
+                                    <th width="160">Cash To Hand Over</th>
+                                </tr>
+                            </thead>
+                            <tbody id="categoryHandoverBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+
             </div>
 
         </div>

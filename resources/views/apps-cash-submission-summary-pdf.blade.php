@@ -174,6 +174,42 @@ $netCashInWords = ucwords($netCashFormatter->format(max(0, $depositAfterTransfer
     same cash outflow by how the underlying patient payment was originally collected.
 </p>
 
+@if(!empty($handover))
+<!-- what each category's accountant actually receives -->
+<table style="page-break-inside: avoid;">
+<thead>
+<tr>
+    <th colspan="5" style="text-align:left;">Cash To Hand Over By Category</th>
+</tr>
+<tr>
+    <th style="text-align:left;">Category</th>
+    <th width="17%">Amount To Deposit</th>
+    <th width="17%">Received (+) / Given (-) Colleague</th>
+    <th width="17%">Covered By (+) / Used For (-) Other Category</th>
+    <th width="17%">Cash To Hand Over</th>
+</tr>
+</thead>
+<tbody>
+@foreach($handover['rows'] as $row)
+<tr>
+    <td>{{ $row['item_name'] }}</td>
+    <td class="text-end">{{ fmtMoney4($row['position']) }}</td>
+    <td class="text-end">{{ fmtMoney4($row['transfer']) }}</td>
+    <td class="text-end">{{ fmtMoney4($row['cover']) }}</td>
+    <td class="text-end"><b>{{ fmtMoney4($row['handover']) }}</b></td>
+</tr>
+@endforeach
+<tr class="total-row">
+    <td>Total</td>
+    <td class="text-end">{{ fmtMoney4($handover['totals']['position']) }}</td>
+    <td class="text-end">{{ fmtMoney4($handover['totals']['transfer']) }}</td>
+    <td class="text-end">{{ fmtMoney4($handover['totals']['cover']) }}</td>
+    <td class="text-end">{{ fmtMoney4($handover['totals']['handover']) }}</td>
+</tr>
+</tbody>
+</table>
+@endif
+
 <table class="header-table">
 @if(!empty($transfers['rows']))
 <tr>

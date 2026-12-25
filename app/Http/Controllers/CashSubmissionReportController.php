@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\User;
 use App\Services\CashLedgerService;
+use App\Support\CategoryHandover;
 use Illuminate\Http\Request;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
@@ -79,6 +80,7 @@ class CashSubmissionReportController extends Controller
             'rows' => $result['rows'],
             'grand_total' => $result['grand_total'],
             'transfers' => $this->cashLedgerService->transfersFor((int) $request->user_id, $request->date, $request->date),
+            'handover' => app(CategoryHandover::class)->build((int) $request->user_id, Carbon::parse($request->date)->toDateString(), $result['rows']),
         ]);
     }
 
@@ -102,6 +104,7 @@ class CashSubmissionReportController extends Controller
                 'rows' => $result['rows'],
                 'grandTotal' => $result['grand_total'],
                 'transfers' => $this->cashLedgerService->transfersFor((int) $user->id, $date->toDateString(), $date->toDateString()),
+                'handover' => app(CategoryHandover::class)->build((int) $user->id, $date->toDateString(), $result['rows']),
                 'date' => $date,
             ]
         );

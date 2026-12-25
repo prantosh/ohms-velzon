@@ -224,6 +224,24 @@ async function loadCategorySummary() {
         transferNote.style.display = 'none';
     }
 
+    let handover = result.handover;
+    let handoverRow = (label, r, cls) => `
+        <tr class="${cls}">
+            <td>${escapeHtml(label)}</td>
+            <td class="text-end">${fmtMoney(r.position)}</td>
+            <td class="text-end">${fmtMoney(r.transfer)}</td>
+            <td class="text-end">${fmtMoney(r.cover)}</td>
+            <td class="text-end fw-semibold">${fmtMoney(r.handover)}</td>
+        </tr>`;
+
+    if (handover) {
+        document.getElementById('categoryHandoverBody').innerHTML =
+            handover.rows.map(r => handoverRow(r.item_name, r, '')).join('') +
+            handoverRow('Total', handover.totals, 'table-light fw-bold');
+    }
+
+    document.getElementById('categoryHandover').style.display = handover ? 'block' : 'none';
+
     document.getElementById('categorySummaryCard').style.display = 'block';
 
     let printBtn = document.getElementById('printSummaryBtn');
