@@ -409,6 +409,26 @@ document.getElementById('btnConfirmSettle').addEventListener('click', async func
 
     // Cash settlement larger than the user's cash in hand -- ask before
     // letting it create a (carried-forward) deficit.
+    // Not enough cash and not allowed to overpay: offer to borrow it. Opens in
+    // a new tab so the invoices selected here are not lost.
+    if (!result.status && result.cash_shortfall_blocked) {
+
+        const choice = await Swal.fire({
+            icon: 'warning',
+            title: 'Not enough cash',
+            text: result.message,
+            showCancelButton: true,
+            confirmButtonText: 'Borrow from colleague',
+            cancelButtonText: 'Close'
+        });
+
+        if (choice.isConfirmed) {
+            window.open('/cash-transfer', '_blank');
+        }
+
+        return;
+    }
+
     if (!result.status && result.cash_shortfall) {
 
         const confirmation = await Swal.fire({

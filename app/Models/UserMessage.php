@@ -12,6 +12,8 @@ use Illuminate\Database\Eloquent\Model;
 class UserMessage extends Model
 {
     public const TYPE_CANCELLATION_GRANTED = 'CANCELLATION_GRANTED';
+    public const TYPE_CASH_REQUEST = 'CASH_REQUEST';
+    public const TYPE_CASH_RESPONSE = 'CASH_RESPONSE';
 
     protected $fillable = ['user_id', 'type', 'title', 'message', 'link', 'read_at'];
 

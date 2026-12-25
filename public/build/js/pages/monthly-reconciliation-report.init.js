@@ -53,6 +53,8 @@ function renderReport(result, params) {
             <td class="text-end fw-semibold">${fmtMoney(row.deposit_cash)}</td>
             <td class="text-end">${fmtMoney(row.doctor_payment_noncash_source)}</td>
             <td class="text-end fw-semibold">${fmtMoney(row.total_income)}</td>
+            <td class="text-end fw-semibold">${fmtMoney(row.cash_from_users)}</td>
+            <td class="text-end">${fmtMoney(row.bank_due)}</td>
         </tr>
         `;
     });
@@ -67,8 +69,15 @@ function renderReport(result, params) {
         <td class="text-end">${fmtMoney(g.deposit_cash)}</td>
         <td class="text-end">${fmtMoney(g.doctor_payment_noncash_source)}</td>
         <td class="text-end">${fmtMoney(g.total_income)}</td>
+        <td class="text-end">${fmtMoney(g.cash_from_users)}</td>
+        <td class="text-end">${fmtMoney(g.bank_due)}</td>
     </tr>
     `;
+
+    document.getElementById('duesBody').innerHTML = result.dues.map(d => `
+        <tr><td>${escapeHtml(d.from)}</td><td>${escapeHtml(d.to)}</td><td class="text-end">${fmtMoney(d.amount)}</td></tr>
+    `).join('');
+    document.getElementById('duesWrap').style.display = result.dues.length ? 'block' : 'none';
 
     document.getElementById('reportCard').style.display = 'block';
 

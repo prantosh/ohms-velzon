@@ -300,6 +300,8 @@
                     same cash outflow by how the underlying patient payment was originally collected.
                 </small>
 
+                <div class="alert alert-info mt-2 mb-0" id="categoryTransferNote" style="display:none;"></div>
+
             </div>
 
         </div>

@@ -130,6 +130,8 @@
                                 <th width="130">Deposit in Cash</th>
                                 <th width="150">Doctor Payment (Non-Cash Source)</th>
                                 <th width="130">Total Income</th>
+                                <th width="130">Cash From Users</th>
+                                <th width="150">Due Through Bank<br>(+ receive / &minus; pay)</th>
                             </tr>
                         </thead>
 
@@ -137,6 +139,24 @@
 
                     </table>
 
+                </div>
+
+                <div class="small text-muted mt-2">
+                    On a day when a category paid out more cash than it took in, other categories' cash covered it.
+                    <b>Cash From Users</b> + <b>Due Through Bank</b> = Deposit in Cash. It is worked out day by day, and the
+                    shortfall is shared in proportion to each other category's net cash that day.
+                </div>
+
+                <div id="duesWrap" class="mt-3" style="display:none;">
+                    <h6>Amounts to settle between categories through the bank</h6>
+                    <div class="table-responsive">
+                        <table class="table table-bordered table-sm align-middle mb-0" style="max-width:700px;">
+                            <thead class="table-light">
+                                <tr><th>Pays</th><th>Receives</th><th class="text-end" width="150">Amount</th></tr>
+                            </thead>
+                            <tbody id="duesBody"></tbody>
+                        </table>
+                    </div>
                 </div>
 
             </div>

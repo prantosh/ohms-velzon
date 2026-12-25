@@ -101,7 +101,10 @@ function fmtMoney5($v)
     <th width="11%">Non-Cash Collected</th>
     <th width="9%">Refund</th>
     <th width="11%">Payment To Doctor</th>
-    <th width="11%">Net Deposit</th>
+    <th width="9%">Net Cash</th>
+    <th width="9%">Received from Colleague</th>
+    <th width="9%">Given to Colleague</th>
+    <th width="10%">Cash to Deposit</th>
 </tr>
 </thead>
 
@@ -116,11 +119,14 @@ function fmtMoney5($v)
     <td class="text-end">{{ fmtMoney5($row['non_cash_collected']) }}</td>
     <td class="text-end amt-negative">{{ fmtMoney5($row['cash_refunded']) }}</td>
     <td class="text-end amt-negative">{{ fmtMoney5($row['cash_paid_to_doctors']) }}</td>
-    <td class="text-end"><b>{{ fmtMoney5($row['net_cash_to_deposit']) }}</b></td>
+    <td class="text-end">{{ fmtMoney5($row['net_cash_to_deposit']) }}</td>
+    <td class="text-end">{{ fmtMoney5($row['transfer_in']) }}</td>
+    <td class="text-end">{{ fmtMoney5($row['transfer_out']) }}</td>
+    <td class="text-end"><b>{{ fmtMoney5($row['cash_to_deposit']) }}</b></td>
 </tr>
 @empty
 <tr>
-    <td colspan="8" class="text-center">No staff users found.</td>
+    <td colspan="11" class="text-center">No staff users found.</td>
 </tr>
 @endforelse
 
@@ -132,6 +138,9 @@ function fmtMoney5($v)
     <td class="text-end">{{ fmtMoney5($totals['cash_refunded']) }}</td>
     <td class="text-end">{{ fmtMoney5($totals['cash_paid_to_doctors']) }}</td>
     <td class="text-end">{{ fmtMoney5($totals['net_cash_to_deposit']) }}</td>
+    <td class="text-end">{{ fmtMoney5($totals['transfer_in']) }}</td>
+    <td class="text-end">{{ fmtMoney5($totals['transfer_out']) }}</td>
+    <td class="text-end">{{ fmtMoney5($totals['cash_to_deposit']) }}</td>
 </tr>
 
 </tbody>

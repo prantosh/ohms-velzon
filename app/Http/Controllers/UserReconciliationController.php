@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Services\CashLedgerService;
 use App\Services\UserReconciliationService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -139,21 +140,73 @@ class UserReconciliationController extends Controller
         ];
 
         if ($mode !== 'employees') {
-            return $base + ['rows' => $this->monthRows($userId)];
+            return $base + ['rows' => $this->withMonthDrawer($this->monthRows($userId), $userId)];
         }
 
         $month = ($month && preg_match('/^\d{4}-\d{2}$/', $month)) ? $month : now()->format('Y-m');
         $start = Carbon::createFromFormat('Y-m-d', $month . '-01')->startOfDay();
 
-        $rows = $this->employeeRows($start);
+        $rows = $this->withEmployeeDrawer($this->employeeRows($start), $start);
 
         return $base + [
             'month' => $month,
             'month_label' => $start->format('F Y'),
             'range_fmt' => $this->rangeText($start),
             'rows' => $rows,
-            'totals' => $this->sumColumns($rows),
+            'totals' => $this->sumColumns($rows) + [
+                'transfer_in' => round(array_sum(array_column($rows, 'transfer_in')), 2),
+                'transfer_out' => round(array_sum(array_column($rows, 'transfer_out')), 2),
+                'cash_to_deposit' => round(array_sum(array_column($rows, 'cash_to_deposit')), 2),
+            ],
         ];
+    }
+
+    /*
+     * Cash transfers are read live, not stored in the monthly snapshot:
+     * cash to deposit = net cash + adjustments + received - given.
+     */
+    private function drawerColumns(array $row, array $movements): array
+    {
+        $in = round(array_sum(array_column($movements, 'in')), 2);
+        $out = round(array_sum(array_column($movements, 'out')), 2);
+        $adjustment = array_sum(array_column($movements, 'adjustment'));
+
+        return $row + [
+            'transfer_in' => $in,
+            'transfer_out' => $out,
+            'cash_to_deposit' => round($row['period_net_cash'] + $adjustment + $in - $out, 2),
+        ];
+    }
+
+    private function drawerFor(Carbon $start): array
+    {
+        return app(CashLedgerService::class)->drawerMovementsByUser(
+            $start->toDateString(),
+            $start->copy()->endOfMonth()->toDateString()
+        );
+    }
+
+    private function withMonthDrawer(array $rows, ?int $userId): array
+    {
+        return array_map(function ($row) use ($userId) {
+            $movements = $this->drawerFor(Carbon::createFromFormat('Y-m-d', $row['month'] . '-01'));
+
+            if ($userId !== null) {
+                $movements = isset($movements[$userId]) ? [$movements[$userId]] : [];
+            }
+
+            return $this->drawerColumns($row, $movements);
+        }, $rows);
+    }
+
+    private function withEmployeeDrawer(array $rows, Carbon $start): array
+    {
+        $movements = $this->drawerFor($start);
+
+        return array_map(
+            fn ($row) => $this->drawerColumns($row, isset($movements[$row['user_id']]) ? [$movements[$row['user_id']]] : []),
+            $rows
+        );
     }
 
     /** one row per month for one user / all users combined */

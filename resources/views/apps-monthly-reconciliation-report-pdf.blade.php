@@ -131,6 +131,8 @@ function fmtMoney11($v)
     <th>Deposit in Cash</th>
     <th>Doctor Payment (Non-Cash Source)</th>
     <th>Total Income</th>
+    <th>Cash From Users</th>
+    <th>Due Through Bank (+ receive / - pay)</th>
 </tr>
 </thead>
 
@@ -146,10 +148,12 @@ function fmtMoney11($v)
     <td class="text-end">{{ fmtMoney11($row['deposit_cash']) }}</td>
     <td class="text-end">{{ fmtMoney11($row['doctor_payment_noncash_source']) }}</td>
     <td class="text-end">{{ fmtMoney11($row['total_income']) }}</td>
+    <td class="text-end">{{ fmtMoney11($row['cash_from_users']) }}</td>
+    <td class="text-end">{{ fmtMoney11($row['bank_due']) }}</td>
 </tr>
 @empty
 <tr>
-    <td colspan="8" class="text-center">No activity found for the selected month.</td>
+    <td colspan="10" class="text-center">No activity found for the selected month.</td>
 </tr>
 @endforelse
 
@@ -162,11 +166,31 @@ function fmtMoney11($v)
     <td class="text-end">{{ fmtMoney11($grandTotal['deposit_cash']) }}</td>
     <td class="text-end">{{ fmtMoney11($grandTotal['doctor_payment_noncash_source']) }}</td>
     <td class="text-end">{{ fmtMoney11($grandTotal['total_income']) }}</td>
+    <td class="text-end">{{ fmtMoney11($grandTotal['cash_from_users']) }}</td>
+    <td class="text-end">{{ fmtMoney11($grandTotal['bank_due']) }}</td>
 </tr>
 
 </tbody>
 
 </table>
+
+@if(!empty($dues))
+<table style="margin-top:10px;">
+<thead>
+<tr><th colspan="3" style="text-align:left;">Amounts to settle between categories through the bank (worked out day by day)</th></tr>
+<tr><th>Pays</th><th>Receives</th><th width="18%">Amount</th></tr>
+</thead>
+<tbody>
+@foreach($dues as $due)
+<tr>
+    <td>{{ $due['from'] }}</td>
+    <td>{{ $due['to'] }}</td>
+    <td class="text-end">{{ fmtMoney11($due['amount']) }}</td>
+</tr>
+@endforeach
+</tbody>
+</table>
+@endif
 
 <div class="signature-section">
 

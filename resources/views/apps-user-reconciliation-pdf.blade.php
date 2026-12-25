@@ -99,7 +99,7 @@ table thead th {
 <thead>
 <tr>
     <th rowspan="2">{{ $isEmployees ? 'Employee' : 'Month' }}</th>
-    <th colspan="6">This Month</th>
+    <th colspan="9">This Month</th>
     <th colspan="3">Doctor Balance (Payable - Paid)</th>
     <th colspan="6">Cumulative Since Inception (up to month end)</th>
 </tr>
@@ -110,6 +110,9 @@ table thead th {
     <th>Doctor<br>Payable</th>
     <th>Paid to<br>Doctor</th>
     <th>Net Cash</th>
+    <th>Received from<br>colleague</th>
+    <th>Given to<br>colleague</th>
+    <th>Cash to<br>Deposit</th>
     <th>Carried over from<br>previous month</th>
     <th>This month<br>movement</th>
     <th>Balance at<br>month end</th>
@@ -138,6 +141,9 @@ $printRow = function ($r, $first, $class = '') use ($money, $balance) {
         . '<td class="text-end">' . $money($r['period_doctor_payable']) . '</td>'
         . '<td class="text-end">' . $money($r['period_doctor_paid']) . '</td>'
         . '<td class="text-end">' . $money($r['period_net_cash']) . '</td>'
+        . '<td class="text-end">' . $money($r['transfer_in'] ?? 0) . '</td>'
+        . '<td class="text-end">' . $money($r['transfer_out'] ?? 0) . '</td>'
+        . '<td class="text-end">' . $money($r['cash_to_deposit'] ?? 0) . '</td>'
         . '<td class="text-end">' . $balance($carried) . '</td>'
         . '<td class="text-end">' . $balance($movement) . '</td>'
         . '<td class="text-end">' . $balance($closing) . '</td>'
@@ -159,7 +165,7 @@ $printRow = function ($r, $first, $class = '') use ($money, $balance) {
         {!! $printRow($r, '<b>' . e($r['month_label']) . '</b>' . (!empty($r['is_live']) ? ' <span class="muted">(month to date)</span>' : '') . '<br><span class="muted">' . e($r['range_fmt']) . '</span>') !!}
     @endif
 @empty
-<tr><td colspan="16" style="text-align:center;">No transactions found for this selection.</td></tr>
+<tr><td colspan="19" style="text-align:center;">No transactions found for this selection.</td></tr>
 @endforelse
 
 @if($isEmployees && count($data['rows']))
@@ -173,7 +179,7 @@ $printRow = function ($r, $first, $class = '') use ($money, $balance) {
 <p class="muted">
     Doctor Balance = doctor payable - paid to doctors; carried over from previous month is the balance on the 1st, the month's
     movement added to it gives the balance at month end, which is carried to the next month. Net Cash = cash collected - cash refunded -
-    cash paid to doctors. Doctor Payment Pending = doctor payable on the user's own invoices - everything settled against it; part of it may be
+    cash paid to doctors. Cash to Deposit = Net Cash + received from colleagues - given to colleagues (+ any approved cash adjustment). Doctor Payment Pending = doctor payable on the user's own invoices - everything settled against it; part of it may be
     awaiting the final payment of an invoice the patient has not paid in full (it cannot be settled until then).
 </p>
 

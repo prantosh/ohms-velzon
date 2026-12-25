@@ -72,6 +72,9 @@ function rowHtml(r, mode, totalRow) {
         <td class="text-end">${fmtMoney(r.period_doctor_payable)}</td>
         <td class="text-end">${fmtMoney(r.period_doctor_paid)}</td>
         <td class="text-end ${signedClass(r.period_net_cash)}">${fmtMoney(r.period_net_cash)}</td>
+        <td class="text-end">${fmtMoney(r.transfer_in)}</td>
+        <td class="text-end">${fmtMoney(r.transfer_out)}</td>
+        <td class="text-end fw-semibold ${signedClass(r.cash_to_deposit)}">${fmtMoney(r.cash_to_deposit)}</td>
         <td class="text-end">${balanceHtml(carriedOver)}</td>
         <td class="text-end">${balanceHtml(movement)}</td>
         <td class="text-end fw-semibold">${balanceHtml(closing)}</td>

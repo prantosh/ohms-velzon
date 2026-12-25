@@ -311,7 +311,11 @@
         var el = document.createElement('div');
         el.className = 'toast align-items-center text-bg-success border-0';
         el.setAttribute('role', 'alert');
-        el.innerHTML = '<div class="toast-body"><strong>' + esc(m.title) + '</strong><br>' + esc(m.message) + '</div>' +
+        el.innerHTML = '<div class="toast-body"><strong>' + esc(m.title) + '</strong><br>' + esc(m.message) +
+            (m.link && m.link.indexOf('/cash-transfer') !== -1
+                ? '<div class="mt-2"><a href="' + esc(m.link) + '" class="btn btn-sm btn-light">' +
+                  (m.link.indexOf('?request=') !== -1 ? 'Open to accept' : 'Open Cash Transfer') + '</a></div>' : '') +
+            '</div>' +
             '<button type="button" class="btn-close btn-close-white position-absolute top-0 end-0 m-2" data-bs-dismiss="toast"></button>';
         box.appendChild(el);
         new bootstrap.Toast(el, {autohide: false}).show();

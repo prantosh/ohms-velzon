@@ -66,6 +66,31 @@ class CashInHandService
         $this->adjust($userId, $transactionType, $paymentMode, $amount, -1);
     }
 
+    /**
+     * Cash handed from one user's drawer to another's (see
+     * CashTransferController). The giver is debited only if $keep would
+     * still be left, checked and applied in ONE statement: users is MyISAM,
+     * so transactions and row locks give no protection here.
+     */
+    public function transfer(int $fromUserId, int $toUserId, float $amount, float $keep = 0): bool
+    {
+        $this->ensureFreshForToday($fromUserId);
+        $this->ensureFreshForToday($toUserId);
+
+        $debited = DB::table('users')
+            ->where('id', $fromUserId)
+            ->where('cash_in_hand', '>=', round($amount + $keep, 2))
+            ->decrement('cash_in_hand', $amount);
+
+        if (!$debited) {
+            return false;
+        }
+
+        DB::table('users')->where('id', $toUserId)->increment('cash_in_hand', $amount);
+
+        return true;
+    }
+
     private function adjust(?int $userId, string $transactionType, ?string $paymentMode, float $amount, int $direction): void
     {
         if (!$userId || $amount == 0.0) {

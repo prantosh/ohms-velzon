@@ -140,7 +140,12 @@ class CashLedgerService
         // every other existing caller of buildSummary() ignores unknown keys.
         $dueAmount = round((float) (clone $invoiceQuery)->sum('due_amount'), 2);
 
+        $drawer = $this->drawerMovementsByUser($fromDate, $toDate)[(int) $userId] ?? ['in' => 0.0, 'out' => 0.0, 'adjustment' => 0.0];
+
         return [
+            'transfer_in' => $drawer['in'],
+            'transfer_out' => $drawer['out'],
+            'cash_to_deposit' => round($cashCollected - $cashRefunded - $cashPaidToDoctors + $drawer['adjustment'] + $drawer['in'] - $drawer['out'], 2),
             'invoice_count' => $invoiceCount,
             'cash_collected' => $cashCollected,
             'non_cash_collected' => round((float) $nonCashCollected, 2),
@@ -836,6 +841,12 @@ class CashLedgerService
 
         $adjustmentTotal = round(array_sum(array_column($adjustments, 'amount')), 2);
 
+        // Cash taken from / given to colleagues. Like adjustments, it moves
+        // the day's position but is not part of the ledger or any revenue.
+        $transfers = $this->transfersFor((int) $userId, $fromDate, $toDate);
+        $transferIn = $transfers['in'];
+        $transferOut = $transfers['out'];
+
         // Deficits from EARLIER days still unresolved (0 or negative).
         // Information only -- never reduces this day's deposit.
         $pendingPriorDeficit = app(CashInHandService::class)->pendingDeficitBefore((int) $userId, $fromDate);
@@ -856,9 +867,85 @@ class CashLedgerService
                 'net_cash_to_deposit' => $netCash,
                 'adjustment_total' => $adjustmentTotal,
                 'pending_prior_deficit' => $pendingPriorDeficit,
-                'closing_position' => round($netCash + $adjustmentTotal, 2),
+                'transfer_in' => $transferIn,
+                'transfer_out' => $transferOut,
+                'closing_position' => round($netCash + $adjustmentTotal + $transferIn - $transferOut, 2),
             ],
             'adjustments' => $adjustments,
+            'transfers' => $transfers['rows'],
+        ];
+    }
+
+    /**
+     * What moved each user's drawer in the range besides trading: cash taken
+     * from / given to colleagues and approved Admin adjustments. Net cash +
+     * adjustment + in - out is what the daily slip says to deposit.
+     *
+     * @return array<int,array{in:float,out:float,adjustment:float}>
+     */
+    public function drawerMovementsByUser(string $fromDate, string $toDate): array
+    {
+        $out = [];
+
+        $add = function ($userId, string $key, $amount) use (&$out) {
+            $out[(int) $userId] ??= ['in' => 0.0, 'out' => 0.0, 'adjustment' => 0.0];
+            $out[(int) $userId][$key] = round($out[(int) $userId][$key] + (float) $amount, 2);
+        };
+
+        $transfers = DB::table('cash_transfers')
+            ->where('status', 'ACCEPTED')
+            ->whereBetween('transfer_date', [$fromDate, $toDate])
+            ->get(['from_user_id', 'to_user_id', 'amount']);
+
+        foreach ($transfers as $t) {
+            $add($t->to_user_id, 'in', $t->amount);
+            $add($t->from_user_id, 'out', $t->amount);
+        }
+
+        $adjustments = DB::table('cash_adjustments')
+            ->where('status', 'ACTIVE')
+            ->whereBetween('adjustment_date', [$fromDate, $toDate])
+            ->get(['user_id', 'amount']);
+
+        foreach ($adjustments as $a) {
+            $add($a->user_id, 'adjustment', $a->amount);
+        }
+
+        return $out;
+    }
+
+    /**
+     * Accepted cash transfers of one user in the range.
+     *
+     * @return array{rows:array,in:float,out:float}
+     */
+    public function transfersFor(int $userId, string $fromDate, string $toDate): array
+    {
+        $names = DB::table('users')->pluck('name', 'id');
+
+        $rows = DB::table('cash_transfers')
+            ->where('status', 'ACCEPTED')
+            ->whereBetween('transfer_date', [$fromDate, $toDate])
+            ->where(fn($q) => $q->where('from_user_id', $userId)->orWhere('to_user_id', $userId))
+            ->orderBy('id')
+            ->get()
+            ->map(function ($t) use ($userId, $names) {
+                $received = (int) $t->to_user_id === $userId;
+
+                return [
+                    'transfer_no' => $t->transfer_no,
+                    'direction' => $received ? 'Received from colleague' : 'Given to colleague',
+                    'colleague' => $names[$received ? $t->from_user_id : $t->to_user_id] ?? '-',
+                    'amount' => round(($received ? 1 : -1) * (float) $t->amount, 2),
+                    'time_fmt' => $t->responded_at ? Carbon::parse($t->responded_at)->format('h:i A') : '-',
+                    'note' => $t->note,
+                ];
+            });
+
+        return [
+            'rows' => $rows->all(),
+            'in' => round((float) $rows->where('amount', '>', 0)->sum('amount'), 2),
+            'out' => round(abs((float) $rows->where('amount', '<', 0)->sum('amount')), 2),
         ];
     }
 

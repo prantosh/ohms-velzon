@@ -379,6 +379,11 @@
                                         <a href="{{ route('doctor-settlement-by-user.index') }}" class="nav-link">@lang('translation.doctorsettlementbyuser')</a>
                                         </li>
                             @endif
+                            @if(is_null($allowedPages) || in_array('cash-transfer', $allowedPages))
+                            <li class="nav-item">
+                                        <a href="{{ route('cash-transfer.index') }}" class="nav-link">Cash Transfer</a>
+                                        </li>
+                            @endif
                             @if(is_null($allowedPages) || in_array('doctor-visit-payment-report', $allowedPages))
                             <li class="nav-item">
                                         <a href="{{ route('doctor-visit-payment-report.index') }}" class="nav-link">@lang('translation.doctorvisitpaymentreport')</a>

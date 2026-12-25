@@ -255,6 +255,23 @@ class DoctorPayableByUserController extends Controller
     }
 
     /**
+     * pendingBalanceForUser() for every user at once, as [user id => amount].
+     * One query: asking user by user repeats the collector subquery over all
+     * daily_transactions each time.
+     */
+    public function pendingBalancesByUser(): array
+    {
+        return $this->pendingBaseQuery('ALL', true)
+            ->where('invoices.due_amount', 0)
+            ->selectRaw('COALESCE(invoices.doctor_amount_collected_by, fc.final_collector_id) as collector_id')
+            ->selectRaw('SUM(doctor_payables.payable_amount - doctor_payables.paid_amount) as amount')
+            ->groupBy('collector_id')
+            ->pluck('amount', 'collector_id')
+            ->map(fn($amount) => round((float) $amount, 2))
+            ->all();
+    }
+
+    /**
      * Same pending balance as pendingBalanceForUser(), split by the date the
      * money was COLLECTED (final RECEIVED transaction), not the invoice date.
      * Returns [['date' => 'Y-m-d', 'amount' => float], ...] oldest first.

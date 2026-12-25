@@ -32,7 +32,7 @@ async function loadDetail() {
     document.getElementById('noDataWrap').style.display = 'none';
     document.getElementById('printDetailBtn').style.display = 'none';
 
-    let hasActivity = result.status && (result.ledger.length || Number(result.summary?.non_cash_collected ?? 0) !== 0);
+    let hasActivity = result.status && (result.ledger.length || result.transfers?.length || Number(result.summary?.non_cash_collected ?? 0) !== 0);
 
     if (!hasActivity) {
         document.getElementById('deficitAlert').style.display = 'none';
@@ -66,6 +66,14 @@ async function loadDetail() {
     }
     if (adjustment > 0) {
         messages.push('Accounts adjustment of ₹' + fmtMoney(adjustment) + ' applied to this day.');
+    }
+    let transferIn = Number(s.transfer_in ?? 0);
+    let transferOut = Number(s.transfer_out ?? 0);
+    if (transferIn > 0) {
+        messages.push('₹' + fmtMoney(transferIn) + ' received from colleagues is included in this day\'s cash.');
+    }
+    if (transferOut > 0) {
+        messages.push('₹' + fmtMoney(transferOut) + ' given to colleagues is deducted from this day\'s cash.');
     }
     if (pendingPrior > 0) {
         messages.push('₹' + fmtMoney(pendingPrior) + ' deficit from earlier days is still unadjusted (does not reduce today\'s deposit).');
@@ -203,6 +211,18 @@ async function loadCategorySummary() {
     document.getElementById('catsummary-total-doctor_payment_cash_source').innerText = fmtMoney(g.doctor_payment_cash_source);
     document.getElementById('catsummary-total-doctor_payment_non_cash_source').innerText = fmtMoney(g.doctor_payment_non_cash_source);
     document.getElementById('catsummary-total-amount_to_deposit').innerText = fmtMoney(g.amount_to_deposit);
+
+    let transferNote = document.getElementById('categoryTransferNote');
+    let transfers = result.transfers;
+
+    if (transfers && transfers.rows.length) {
+        transferNote.innerText = 'Cash transfers with colleagues: received ₹' + fmtMoney(transfers.in) +
+            ', given ₹' + fmtMoney(transfers.out) + '. Amount to deposit after transfers: ₹' +
+            fmtMoney(Math.max(0, Number(g.amount_to_deposit) + transfers.in - transfers.out)) + '.';
+        transferNote.style.display = 'block';
+    } else {
+        transferNote.style.display = 'none';
+    }
 
     document.getElementById('categorySummaryCard').style.display = 'block';
 

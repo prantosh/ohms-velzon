@@ -50,6 +50,9 @@ async function loadEmployeePerformance() {
         cash_refunded: 0,
         cash_paid_to_doctors: 0,
         net_cash_to_deposit: 0,
+        transfer_in: 0,
+        transfer_out: 0,
+        cash_to_deposit: 0,
     };
 
     result.data.forEach(row => {
@@ -68,6 +71,9 @@ async function loadEmployeePerformance() {
             <td class="text-end text-danger">${fmtMoney(row.cash_refunded)}</td>
             <td class="text-end text-danger">${fmtMoney(row.cash_paid_to_doctors)}</td>
             <td class="text-end fw-semibold ${netClass}">${fmtMoney(row.net_cash_to_deposit)}</td>
+            <td class="text-end">${fmtMoney(row.transfer_in)}</td>
+            <td class="text-end">${fmtMoney(row.transfer_out)}</td>
+            <td class="text-end fw-semibold">${fmtMoney(row.cash_to_deposit)}</td>
             <td class="text-center">
                 <button type="button" class="btn btn-sm btn-soft-primary view-detail-btn"
                         data-user-id="${row.user_id}" data-name="${escapeHtml(row.name)}">
@@ -84,6 +90,9 @@ async function loadEmployeePerformance() {
     document.getElementById('total-cash_refunded').innerText = '₹' + fmtMoney(totals.cash_refunded);
     document.getElementById('total-cash_paid_to_doctors').innerText = '₹' + fmtMoney(totals.cash_paid_to_doctors);
     document.getElementById('total-net_cash_to_deposit').innerText = '₹' + fmtMoney(totals.net_cash_to_deposit);
+    ['transfer_in', 'transfer_out', 'cash_to_deposit'].forEach(key => {
+        document.getElementById('total-' + key).innerText = '₹' + fmtMoney(totals[key]);
+    });
 
     document.getElementById('listCard').style.display = 'block';
 
@@ -117,7 +126,12 @@ async function loadEmployeeDetail(userId, name) {
     document.getElementById('detail-non_cash_collected').innerText = '₹' + fmtMoney(s.non_cash_collected);
     document.getElementById('detail-cash_refunded').innerText = '₹' + fmtMoney(s.cash_refunded);
     document.getElementById('detail-cash_paid_to_doctors').innerText = '₹' + fmtMoney(s.cash_paid_to_doctors);
-    document.getElementById('detail-net_cash_to_deposit').innerText = '₹' + fmtMoney(s.net_cash_to_deposit);
+    document.getElementById('detail-net_cash_to_deposit').innerText = '₹' + fmtMoney(s.closing_position);
+
+    let transferNote = document.getElementById('detailTransferNote');
+    transferNote.innerText = 'Net cash ₹' + fmtMoney(s.net_cash_to_deposit) +
+        ', received from colleagues ₹' + fmtMoney(s.transfer_in) + ', given to colleagues ₹' + fmtMoney(s.transfer_out) + '.';
+    transferNote.style.display = Number(s.transfer_in) || Number(s.transfer_out) ? 'block' : 'none';
     document.getElementById('detail-invoice_count').innerText = s.invoice_count;
 
     // --- Doctor payments ---

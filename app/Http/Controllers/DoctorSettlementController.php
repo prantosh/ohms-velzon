@@ -434,13 +434,14 @@ public function store(Request $request, AuditService $auditService)
                     'status' => false,
                     'cash_shortfall' => $isAdmin,
                     'cash_shortfall_blocked' => !$isAdmin,
+                    'short_by' => round($shortBy, 2),
                     'message' => 'Cash in hand is ₹' . number_format($cashInHand, 2)
                         . ' but this cash settlement is ₹' . number_format($settlementTotal, 2)
                         . ($isAdmin
                             ? '. Paying it will leave a cash deficit of ₹' . number_format($shortBy, 2)
                                 . ', which stays pending until you clear it on the Cash Adjustments page.'
                             : '. You cannot pay more cash than you hold (short by ₹' . number_format($shortBy, 2)
-                                . '). Pay by Bank/UPI/Cheque, or ask an Admin to arrange the cash first.'),
+                                . '). Borrow the cash from a colleague first.'),
                 ], 422);
             }
         }

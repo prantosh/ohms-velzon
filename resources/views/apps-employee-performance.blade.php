@@ -100,7 +100,10 @@
                                 <th class="text-end">Non-Cash Collected</th>
                                 <th class="text-end">Refund</th>
                                 <th class="text-end">Payment To Doctor</th>
-                                <th class="text-end">Net Deposit</th>
+                                <th class="text-end">Net Cash</th>
+                                <th class="text-end">Received from Colleague</th>
+                                <th class="text-end">Given to Colleague</th>
+                                <th class="text-end">Cash to Deposit</th>
                                 <th width="90"></th>
                             </tr>
                         </thead>
@@ -116,6 +119,9 @@
                                 <td class="text-end" id="total-cash_refunded">&#8377;0.00</td>
                                 <td class="text-end" id="total-cash_paid_to_doctors">&#8377;0.00</td>
                                 <td class="text-end" id="total-net_cash_to_deposit">&#8377;0.00</td>
+                                <td class="text-end" id="total-transfer_in">&#8377;0.00</td>
+                                <td class="text-end" id="total-transfer_out">&#8377;0.00</td>
+                                <td class="text-end" id="total-cash_to_deposit">&#8377;0.00</td>
                                 <td></td>
                             </tr>
                         </tfoot>
@@ -196,6 +202,8 @@
                     </div>
 
                 </div>
+
+                <div class="alert alert-info" id="detailTransferNote" style="display:none;"></div>
 
                 <div class="card mb-3">
                     <div class="card-header">

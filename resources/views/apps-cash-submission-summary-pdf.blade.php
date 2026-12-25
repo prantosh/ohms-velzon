@@ -17,7 +17,8 @@ function fmtMoney4($v)
 }
 
 $netCashFormatter = new \NumberFormatter("en", \NumberFormatter::SPELLOUT);
-$netCashInWords = ucwords($netCashFormatter->format((float) ($grandTotal['amount_to_deposit'] ?? 0)));
+$depositAfterTransfers = round((float) ($grandTotal['amount_to_deposit'] ?? 0) + $transfers['in'] - $transfers['out'], 2);
+$netCashInWords = ucwords($netCashFormatter->format(max(0, $depositAfterTransfers)));
 @endphp
 
                 <style>
@@ -174,6 +175,16 @@ $netCashInWords = ucwords($netCashFormatter->format((float) ($grandTotal['amount
 </p>
 
 <table class="header-table">
+@if(!empty($transfers['rows']))
+<tr>
+    <td class="label-blue">Received From / Given To Colleague</td>
+    <td colspan="3">+ Rs. {{ fmtMoney4($transfers['in']) }} / - Rs. {{ fmtMoney4($transfers['out']) }}</td>
+</tr>
+<tr>
+    <td class="label-blue">Cash To Deposit After Transfers</td>
+    <td colspan="3"><b>Rs. {{ fmtMoney4(max(0, $depositAfterTransfers)) }}</b></td>
+</tr>
+@endif
 <tr>
     <td width="25%" class="label-blue">Amount To Deposit (In Words)</td>
     <td colspan="3">Rupees {{ $netCashInWords }} Only</td>

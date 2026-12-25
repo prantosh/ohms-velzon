@@ -164,7 +164,10 @@
                             <th>Invoices Created</th>
                             <th>Pending (Due)</th>
                             <th>Doctor Payments Settled</th>
-                            <th>Cash Submitted (Net)</th>
+                            <th>Net Cash</th>
+                            <th>Received from Colleague</th>
+                            <th>Given to Colleague</th>
+                            <th>Cash to Deposit</th>
                             <th></th>
                         </tr>
                     </thead>

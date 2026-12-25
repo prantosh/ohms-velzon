@@ -93,7 +93,7 @@
                         <thead class="table-light text-center">
                             <tr>
                                 <th rowspan="2" class="align-middle" id="firstHeader">Month</th>
-                                <th colspan="6" class="bg-soft-info">This Month</th>
+                                <th colspan="9" class="bg-soft-info">This Month</th>
                                 <th colspan="3" class="bg-soft-danger">Doctor Balance (Payable &minus; Paid)</th>
                                 <th colspan="6" class="bg-soft-warning">Cumulative Since Inception (up to month end)</th>
                                 <th rowspan="2" class="align-middle"></th>
@@ -105,6 +105,9 @@
                                 <th class="text-end">Doctor<br>Payable</th>
                                 <th class="text-end">Paid to<br>Doctor</th>
                                 <th class="text-end">Net Cash</th>
+                                <th class="text-end">Received from<br>colleague</th>
+                                <th class="text-end">Given to<br>colleague</th>
+                                <th class="text-end">Cash to<br>Deposit</th>
                                 <th class="text-end">Carried over from<br>previous month</th>
                                 <th class="text-end">This month<br>movement</th>
                                 <th class="text-end">Balance at<br>month end</th>
@@ -130,6 +133,7 @@
                 </div>
                 <div class="small text-muted">
                     Net Cash = cash collected &minus; cash refunded &minus; cash paid to doctors.
+                    Cash to Deposit = Net Cash + received from colleagues &minus; given to colleagues (+ any approved cash adjustment).
                     Doctor Payment Pending = doctor payable created on the user's invoices &minus; everything settled against it. It counts invoices the patient has not
                     paid in full too; such part is shown <span class="text-warning">"awaiting final payment of the invoice"</span> under the figure, because it cannot be settled
                     (Doctor Settlement offers a payable only after the invoice is fully paid).

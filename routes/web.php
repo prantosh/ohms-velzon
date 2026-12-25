@@ -3403,6 +3403,21 @@ Route::middleware(['auth'])->prefix('cash-adjustment')->group(function () {
         ->name('cash-adjustment.cancel');
 });
 
+// Cash borrowed from a colleague (staff only, enforced in the controller)
+Route::middleware(['auth'])
+    ->prefix('cash-transfer')
+    ->name('cash-transfer.')
+    ->controller(\App\Http\Controllers\CashTransferController::class)
+    ->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::get('/data', 'data')->name('data');
+        Route::post('/store', 'store')->name('store');
+        Route::post('/{id}/accept', 'accept')->whereNumber('id')->name('accept');
+        Route::post('/{id}/reject', 'reject')->whereNumber('id')->name('reject');
+        Route::post('/{id}/cancel', 'cancel')->whereNumber('id')->name('cancel');
+        Route::post('/{id}/return', 'requestReturn')->whereNumber('id')->name('return');
+    });
+
 // TEMPORARY -- delete after running once on production.
 Route::get('/__deploy_check_partial_cancel', function () {
     $before = [

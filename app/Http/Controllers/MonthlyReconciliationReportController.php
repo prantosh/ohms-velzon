@@ -97,7 +97,22 @@ class MonthlyReconciliationReportController extends Controller
             ->sortBy('category')
             ->values();
 
+        // + the category receives this through the bank, - it pays it.
+        $dues = $this->categoryDues();
+
+        $rows = $rows->map(function ($row) use ($dues) {
+            $receive = array_sum(array_column(array_filter($dues, fn($d) => $d['to'] === $row['category']), 'amount'));
+            $pay = array_sum(array_column(array_filter($dues, fn($d) => $d['from'] === $row['category']), 'amount'));
+
+            $row['bank_due'] = round($receive - $pay, 2);
+            $row['cash_from_users'] = round($row['deposit_cash'] - $row['bank_due'], 2);
+
+            return $row;
+        });
+
         $grandTotal = [
+            'bank_due' => round($rows->sum('bank_due'), 2),
+            'cash_from_users' => round($rows->sum('cash_from_users'), 2),
             'received_cash' => round($rows->sum('received_cash'), 2),
             'received_noncash' => round($rows->sum('received_noncash'), 2),
             'refund_cash' => round($rows->sum('refund_cash'), 2),
@@ -113,6 +128,7 @@ class MonthlyReconciliationReportController extends Controller
             'year' => $year,
             'rows' => $rows,
             'grand_total' => $grandTotal,
+            'dues' => $dues,
         ]);
     }
 
@@ -130,6 +146,7 @@ class MonthlyReconciliationReportController extends Controller
         $pdf = Pdf::loadView('apps-monthly-reconciliation-report-pdf', [
             'rows' => $result['rows'],
             'grandTotal' => $result['grand_total'],
+            'dues' => $result['dues'],
             'monthName' => $monthName,
             'printedBy' => optional(auth()->user())->name,
         ]);
@@ -145,8 +162,54 @@ class MonthlyReconciliationReportController extends Controller
     |--------------------------------------------------------------------------
     */
 
+    // [date => [category => cash in minus cash out]], filled while the month's
+    // totals are accumulated; used to work out what categories owe each other.
+    private array $dailyCash = [];
+
+    /**
+     * Cash is paid out of whatever is in the drawer, so on a day when one
+     * category paid out more cash than it took in (a doctor paid for a UPI
+     * patient), other categories' cash covered it. That is owed back through
+     * the bank. Worked out day by day; the shortfall is shared between the
+     * categories with cash that day in proportion to their net cash.
+     *
+     * @return array<int,array{from:string,to:string,amount:float}>
+     */
+    private function categoryDues(): array
+    {
+        $dues = [];
+
+        foreach ($this->dailyCash as $categories) {
+
+            $short = array_map(fn($v) => -$v, array_filter($categories, fn($v) => $v < -0.004));
+            $spare = array_filter($categories, fn($v) => $v > 0.004);
+
+            if (!$short || !$spare) {
+                continue;
+            }
+
+            $moved = min(array_sum($short), array_sum($spare));
+
+            foreach ($short as $from => $shortAmount) {
+                foreach ($spare as $to => $spareAmount) {
+                    $key = $from . '|' . $to;
+                    $dues[$key] ??= ['from' => (string) $from, 'to' => (string) $to, 'amount' => 0.0];
+                    $dues[$key]['amount'] += $moved * ($shortAmount / array_sum($short)) * ($spareAmount / array_sum($spare));
+                }
+            }
+        }
+
+        return collect($dues)
+            ->map(fn($d) => ['amount' => round($d['amount'], 2)] + $d)
+            ->sortBy(fn($d) => $d['from'] . '|' . $d['to'])
+            ->values()
+            ->all();
+    }
+
     private function fetchCategoryTotals(int $month, int $year): array
     {
+        $this->dailyCash = [];
+
         $itemCodeToName = InvoiceItemMaster::pluck('item_name', 'item_code')->toArray();
         $itemCodeToName = array_merge($itemCodeToName, self::CATEGORY_FALLBACKS);
 
@@ -182,6 +245,7 @@ class MonthlyReconciliationReportController extends Controller
             ->whereMonth('dt.transaction_date', $month)
             ->select(
                 'dt.transaction_type',
+                'dt.transaction_date',
                 'dt.payment_mode',
                 'dt.received_amount',
                 'dt.refund_amount',
@@ -210,9 +274,17 @@ class MonthlyReconciliationReportController extends Controller
             foreach ($weights as $itemCode => $share) {
                 $categoryName = $itemCodeToName[$itemCode] ?? self::UNCATEGORIZED;
 
+                $day = substr((string) $t->transaction_date, 0, 10);
+                $this->dailyCash[$day][$categoryName] ??= 0.0;
+
                 if ($t->transaction_type === 'RECEIVED') {
+                    if ($isCash) {
+                        $this->dailyCash[$day][$categoryName] += (float) $t->received_amount * $share;
+                    }
                     $this->addAmount($categoryTotals, $categoryName, $isCash ? 'received_cash' : 'received_noncash', (float) $t->received_amount * $share);
                 } else {
+                    $this->dailyCash[$day][$categoryName] -= (float) $t->refund_amount * $share;
+
                     // Refunds are always cash disbursements, regardless of the
                     // original payment's mode -- count every refund here.
                     $this->addAmount($categoryTotals, $categoryName, 'refund_cash', (float) $t->refund_amount * $share);
@@ -274,11 +346,12 @@ class MonthlyReconciliationReportController extends Controller
             ->select(
                 'dsi.item_code',
                 'dsi.invoice_type',
+                'ds.settlement_date',
                 'doc.specialisation_code as doctor_specialisation_code',
                 DB::raw("COALESCE(inv.payment_mode, 'Cash') as source_payment_mode"),
                 DB::raw('SUM(dsi.settlement_amount) as total')
             )
-            ->groupBy('dsi.item_code', 'dsi.invoice_type', 'doc.specialisation_code', 'source_payment_mode')
+            ->groupBy('ds.settlement_date', 'dsi.item_code', 'dsi.invoice_type', 'doc.specialisation_code', 'source_payment_mode')
             ->get();
 
         foreach ($settlementRows as $s) {
@@ -291,6 +364,10 @@ class MonthlyReconciliationReportController extends Controller
             $amount = (float) $s->total;
 
             $this->addAmount($categoryTotals, $categoryName, 'doctor_payment_cash', $amount);
+
+            $day = substr((string) $s->settlement_date, 0, 10);
+            $this->dailyCash[$day][$categoryName] ??= 0.0;
+            $this->dailyCash[$day][$categoryName] -= $amount;
 
             if ($s->source_payment_mode !== 'Cash') {
                 $this->addAmount($categoryTotals, $categoryName, 'doctor_payment_noncash_source', $amount);

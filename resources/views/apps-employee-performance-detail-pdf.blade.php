@@ -125,8 +125,16 @@ function fmtMoney6($v)
     <td class="label-blue">Cash Paid To Doctors</td>
     <td>Rs. {{ fmtMoney6($summary['cash_paid_to_doctors']) }}</td>
 
-    <td class="label-blue">Net Cash To Deposit</td>
-    <td><b>Rs. {{ fmtMoney6($summary['net_cash_to_deposit']) }}</b></td>
+    <td class="label-blue">Net Cash</td>
+    <td>Rs. {{ fmtMoney6($summary['net_cash_to_deposit']) }}</td>
+</tr>
+
+<tr>
+    <td class="label-blue">Received / Given (Colleagues)</td>
+    <td>+ Rs. {{ fmtMoney6($summary['transfer_in']) }} / - Rs. {{ fmtMoney6($summary['transfer_out']) }}</td>
+
+    <td class="label-blue">Cash To Deposit</td>
+    <td><b>Rs. {{ fmtMoney6($summary['closing_position']) }}</b></td>
 </tr>
 
 </table>

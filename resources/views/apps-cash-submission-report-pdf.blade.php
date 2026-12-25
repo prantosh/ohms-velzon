@@ -159,7 +159,17 @@ $netCashInWords = ucwords($netCashFormatter->format($depositAmount));
     <td>+ Rs. {{ fmtMoney4($summary['adjustment_total']) }}</td>
 
     <td class="label-blue">Day's Cash Position</td>
-    <td><b>Rs. {{ fmtMoney4($closingPosition) }}</b> (net cash + adjustment)</td>
+    <td><b>Rs. {{ fmtMoney4($closingPosition) }}</b> (net cash + adjustment{{ !empty($transfers) ? ' + transfers' : '' }})</td>
+</tr>
+@endif
+
+@if(!empty($transfers))
+<tr>
+    <td class="label-blue">Received From Colleague</td>
+    <td>+ Rs. {{ fmtMoney4($summary['transfer_in']) }}</td>
+
+    <td class="label-blue">Given To Colleague</td>
+    <td>- Rs. {{ fmtMoney4($summary['transfer_out']) }}</td>
 </tr>
 @endif
 
@@ -243,6 +253,12 @@ $groupPairs = collect($groupBreakdown)->chunk(2);
     <td class="text-end" colspan="3">Rs. {{ fmtMoney4($summary['adjustment_total']) }}</td>
 </tr>
 @endif
+@if(!empty($transfers))
+<tr>
+    <td class="label-blue">Received From Colleague (+) / Given (-)</td>
+    <td class="text-end" colspan="3">+ Rs. {{ fmtMoney4($summary['transfer_in']) }} / - Rs. {{ fmtMoney4($summary['transfer_out']) }}</td>
+</tr>
+@endif
 <tr>
     <td class="label-blue">Cash To Deposit</td>
     <td class="text-end" colspan="3"><b>Rs. {{ fmtMoney4($depositAmount) }}</b>
@@ -307,6 +323,34 @@ $groupPairs = collect($groupBreakdown)->chunk(2);
 </tbody>
 
 </table>
+
+@if(!empty($transfers))
+<table style="margin-top:8px;">
+<thead>
+<tr>
+    <th colspan="5" style="text-align:left; background-color:#e6e6e6;">Cash Transfers Between Users (not collections or expenses)</th>
+</tr>
+<tr>
+    <th width="16%">Transfer No</th>
+    <th width="22%">Direction</th>
+    <th>Colleague</th>
+    <th width="12%">Time</th>
+    <th width="14%">Amount</th>
+</tr>
+</thead>
+<tbody>
+@foreach($transfers as $t)
+<tr>
+    <td>{{ $t['transfer_no'] }}</td>
+    <td>{{ $t['direction'] }}</td>
+    <td>{{ $t['colleague'] }} {{ $t['note'] ? '(' . $t['note'] . ')' : '' }}</td>
+    <td>{{ $t['time_fmt'] }}</td>
+    <td class="text-end amt-positive">{{ fmtMoney4($t['amount']) }}</td>
+</tr>
+@endforeach
+</tbody>
+</table>
+@endif
 
 @if(!empty($adjustments))
 <table style="margin-top:8px;">

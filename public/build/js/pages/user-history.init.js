@@ -99,7 +99,7 @@ async function loadDailySummary() {
     if (!fromDate || !toDate) return;
 
     let tbody = document.querySelector('#dailySummaryBody');
-    tbody.innerHTML = '<tr><td colspan="6" class="history-empty">Loading...</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="9" class="history-empty">Loading...</td></tr>';
 
     const { result } = await fetchJson('/user-history/get-daily-summary', {
         method: 'POST',
@@ -111,7 +111,7 @@ async function loadDailySummary() {
     });
 
     if (!result.status) {
-        tbody.innerHTML = `<tr><td colspan="6" class="history-empty text-danger">${escapeHtml(result.message ?? 'Unable to load.')}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="9" class="history-empty text-danger">${escapeHtml(result.message ?? 'Unable to load.')}</td></tr>`;
         return;
     }
 
@@ -123,7 +123,7 @@ function renderDailySummary(rows) {
     let tbody = document.querySelector('#dailySummaryBody');
 
     if (!rows || !rows.length) {
-        tbody.innerHTML = '<tr><td colspan="6" class="history-empty">No activity found in this range.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="9" class="history-empty">No activity found in this range.</td></tr>';
         return;
     }
 
@@ -133,7 +133,10 @@ function renderDailySummary(rows) {
             <td>${r.invoice_count}</td>
             <td class="${Number(r.due_amount) > 0 ? 'text-warning fw-semibold' : ''}">₹ ${fmtMoney(r.due_amount)}</td>
             <td>₹ ${fmtMoney(r.cash_paid_to_doctors)}</td>
-            <td class="fw-semibold">₹ ${fmtMoney(r.net_cash_to_deposit)}</td>
+            <td>₹ ${fmtMoney(r.net_cash_to_deposit)}</td>
+            <td>₹ ${fmtMoney(r.transfer_in)}</td>
+            <td>₹ ${fmtMoney(r.transfer_out)}</td>
+            <td class="fw-semibold">₹ ${fmtMoney(r.cash_to_deposit)}</td>
             <td>
                 <button type="button" class="btn btn-sm btn-outline-primary show-detail-btn" data-date="${r.date}">
                     <i class="ri-eye-line"></i>
@@ -204,9 +207,13 @@ function renderDayDetail(date, result) {
             <span class="fw-semibold">₹ ${fmtMoney(s.cash_paid_to_doctors)}</span>
         </div>
         <div class="col-md-2">
-            <small class="text-muted d-block">Net Cash To Deposit</small>
-            <span class="fw-bold text-success">₹ ${fmtMoney(s.net_cash_to_deposit)}</span>
+            <small class="text-muted d-block">Cash To Deposit</small>
+            <span class="fw-bold text-success">₹ ${fmtMoney(s.closing_position)}</span>
         </div>
+        ${Number(s.transfer_in) || Number(s.transfer_out) ? `
+        <div class="col-12">
+            <small class="text-muted">Net cash ₹ ${fmtMoney(s.net_cash_to_deposit)}, received from colleagues ₹ ${fmtMoney(s.transfer_in)}, given to colleagues ₹ ${fmtMoney(s.transfer_out)}.</small>
+        </div>` : ''}
     `;
 
     let ledgerTbody = document.querySelector('#detailLedgerBody');

@@ -52,6 +52,7 @@ class CashSubmissionReportController extends Controller
             'doctor_payments' => $result['doctor_payments'],
             'group_breakdown' => $result['group_breakdown'],
             'summary' => $result['summary'],
+            'transfers' => $result['transfers'],
             'adjustments' => $result['adjustments'],
         ]);
     }
@@ -77,6 +78,7 @@ class CashSubmissionReportController extends Controller
             'status' => true,
             'rows' => $result['rows'],
             'grand_total' => $result['grand_total'],
+            'transfers' => $this->cashLedgerService->transfersFor((int) $request->user_id, $request->date, $request->date),
         ]);
     }
 
@@ -99,6 +101,7 @@ class CashSubmissionReportController extends Controller
                 'user' => $user,
                 'rows' => $result['rows'],
                 'grandTotal' => $result['grand_total'],
+                'transfers' => $this->cashLedgerService->transfersFor((int) $user->id, $date->toDateString(), $date->toDateString()),
                 'date' => $date,
             ]
         );
@@ -139,6 +142,7 @@ class CashSubmissionReportController extends Controller
                 'groupBreakdown' => $result['group_breakdown'],
                 'summary' => $result['summary'],
                 'adjustments' => $result['adjustments'],
+                'transfers' => $result['transfers'],
                 'date' => $date,
             ]
         );

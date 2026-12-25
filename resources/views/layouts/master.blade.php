@@ -70,6 +70,9 @@
         <div class="main-content">
             <div class="page-content">
                 <div class="container-fluid">
+                    @unless(request()->boolean('embed'))
+                    @include('partials.cash-transfer-alert')
+                    @endunless
                     @yield('content')
                 </div>
                 <!-- container-fluid -->

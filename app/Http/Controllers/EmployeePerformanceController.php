@@ -104,6 +104,9 @@ class EmployeePerformanceController extends Controller
             'cash_refunded' => round(array_sum(array_column($rows, 'cash_refunded')), 2),
             'cash_paid_to_doctors' => round(array_sum(array_column($rows, 'cash_paid_to_doctors')), 2),
             'net_cash_to_deposit' => round(array_sum(array_column($rows, 'net_cash_to_deposit')), 2),
+            'transfer_in' => round(array_sum(array_column($rows, 'transfer_in')), 2),
+            'transfer_out' => round(array_sum(array_column($rows, 'transfer_out')), 2),
+            'cash_to_deposit' => round(array_sum(array_column($rows, 'cash_to_deposit')), 2),
         ];
 
         $fromDate = Carbon::parse($request->from_date);

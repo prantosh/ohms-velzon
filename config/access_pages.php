@@ -33,6 +33,7 @@ return [
     'doctor-payment-report' => 'Doctor Payment Report (Visit and Test)',
     'doctor-schedules' => 'Doctor Schedules',
     'doctor-settlement-by-user' => 'Doctor Settlement (By User)',
+    'cash-transfer' => 'Cash Transfer',
     'doctor-specialisation' => 'Doctor Specialisation',
     'doctor-test-payment-master' => 'Doctor Test Payment Master',
     'doctor-test-payment-report' => 'Doctor Test Payment Report',
