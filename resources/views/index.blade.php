@@ -66,6 +66,14 @@
     padding:3px 14px;
     background:#fdeeea;
 }
+.live-users-bar .pending-dot{
+    background:#f7b84b;
+    animation:none;
+}
+.live-user-chip.pending-chip{
+    padding:3px 14px;
+    background:#fef4e4;
+}
 .live-user-chip{
     display:inline-flex;
     align-items:center;
@@ -127,6 +135,25 @@
 
 
 @if($isAdmin)
+
+    @if($pendingSettlements->isNotEmpty())
+    <div id="pendingSettlementBar" class="live-users-bar">
+        <div class="live-users-label">
+            <span class="live-dot pending-dot"></span>
+            Pending Settlement
+        </div>
+        <div class="live-users-track-wrap">
+            <div id="pendingSettlementTrack" class="live-users-track">
+                @foreach($pendingSettlements as $pending)
+                <span class="live-user-chip pending-chip">
+                    <span>{{ $pending['name'] }}</span>
+                    <span class="fw-bold text-danger">₹ {{ number_format($pending['amount'], 0) }}</span>
+                </span>
+                @endforeach
+            </div>
+        </div>
+    </div>
+    @endif
 
     @if($allEmployeesSummary)
     <div class="card dash-card mb-4">
@@ -1005,6 +1032,12 @@ new ApexCharts(
                 }).join(''));
             })
             .catch(function () {});
+    }
+
+    // Rendered server-side; only needs the scroll loop set up.
+    var pendingTrack = document.getElementById('pendingSettlementTrack');
+    if (pendingTrack) {
+        renderMarquee('pendingSettlementBar', 'pendingSettlementTrack', pendingTrack.innerHTML);
     }
 
     loadLiveUsers();

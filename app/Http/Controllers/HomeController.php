@@ -263,8 +263,22 @@ class HomeController extends Controller
         $myInvoiceSummary = [];
         $allUserInvoiceSummaries = collect();
         $allEmployeesSummary = null;
+        $pendingSettlements = collect();
 
         if ($isAdmin) {
+
+            // Every employee still holding doctor money, whether or not they
+            // have logged in today (the cards below only cover today's logins).
+            $balances = app(\App\Http\Controllers\DoctorPayableByUserController::class)->pendingBalancesByUser();
+
+            $pendingSettlements = DB::table('users')
+                ->whereIn('id', array_keys($balances))
+                ->where('role', '!=', 'Admin')
+                ->get(['id', 'name'])
+                ->map(fn ($u) => ['name' => $u->name, 'amount' => $balances[$u->id]])
+                ->filter(fn ($u) => $u['amount'] > 0)
+                ->sortByDesc('amount')
+                ->values();
 
             $todayUserIds = DB::table('login_logs')
                 ->join('users', 'users.id', '=', 'login_logs.user_id')
@@ -485,6 +499,7 @@ class HomeController extends Controller
                 'myInvoiceSummary',
                 'allUserInvoiceSummaries',
                 'allEmployeesSummary',
+                'pendingSettlements',
                 'cashInHand',
                 'nonCashCollection',
                 'doctorPayablePending',
