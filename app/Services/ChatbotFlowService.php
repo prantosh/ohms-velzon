@@ -342,7 +342,7 @@ class ChatbotFlowService
                     $ctx = [];
                     break;
                 }
-                $this->list($mobile, $ctx, "Which department do you need?\n(Type MENU to start over.)", 'Choose department', 'Departments');
+                $this->numbered($mobile, 'Which department do you need?', $ctx);
                 break;
 
             case 'doctor':
@@ -434,7 +434,7 @@ class ChatbotFlowService
                         $existing->map(fn ($p) => $this->patientRow($p))->all()
                     );
                 }
-                $this->list($mobile, $ctx, 'Who is the appointment for?', 'Choose patient', 'Patients');
+                $this->list($mobile, $ctx, 'Name of Patient', 'Choose patient', 'Patients');
                 break;
 
             case 'similar':
@@ -442,7 +442,9 @@ class ChatbotFlowService
                 break;
 
             case 'name':
-                $this->ask($mobile, "Please type the patient's full name.", $ctx);
+                // Plain text: a button here reads as "tap to enter the name", and
+                // the only one we could offer (Home) throws the booking away.
+                $this->say($mobile, "Name of Patient:\nType the full name in the message box below and send it.");
                 break;
 
             case 'age':
@@ -533,16 +535,21 @@ class ChatbotFlowService
         }
 
         if (($result['status'] ?? false) === true && !empty($result['appointment'])) {
-            $a = $result['appointment'];
-            $this->say($mobile,
-                "Your appointment is booked.\n\n"
-                . "Appointment no: {$a->appointment_no}\n"
-                . (isset($a->token_no) ? "Token no: {$a->token_no}\n" : '')
-                . "Doctor: {$ctx['doctor_name']}\n"
-                . 'Date: ' . Carbon::parse($ctx['date'])->format('D, d M Y') . "\n"
-                . "Time: {$ctx['slot']['label']}\n"
-                . "Patient: {$p['name']}\n\n"
-                . 'Please arrive a little early. Type MENU to book another appointment.');
+            // The booking service's confirmation template already tells the
+            // patient; only speak if that did not go out (auto-send off, send
+            // failed, or an existing booking was moved to another time).
+            if (empty($result['confirmation_sent'])) {
+                $a = $result['appointment'];
+                $this->say($mobile,
+                    "Your appointment is booked.\n\n"
+                    . "Appointment no: {$a->appointment_no}\n"
+                    . (isset($a->token_no) ? "Token no: {$a->token_no}\n" : '')
+                    . "Doctor: {$ctx['doctor_name']}\n"
+                    . 'Date: ' . Carbon::parse($ctx['date'])->format('D, d M Y') . "\n"
+                    . "Time: {$ctx['slot']['label']}\n"
+                    . "Patient: {$p['name']}\n\n"
+                    . 'Please arrive a little early. Type MENU to book another appointment.');
+            }
             $this->save($sessionId, 'start', []);
 
             return;
@@ -722,6 +729,11 @@ class ChatbotFlowService
             return null;
         }
 
+        // A numbered text list: "5", "5." or "5)" picks the fifth line.
+        if (!empty($ctx['numbered']) && preg_match('/^(\d{1,3})\s*[.)]?$/', $text, $m)) {
+            return $offered[(int) $m[1] - 1] ?? null;
+        }
+
         $hits = array_keys(array_filter($offered, fn ($o) => $norm($o['label']) === $text));
 
         if (count($hits) === 1) {
@@ -766,6 +778,23 @@ class ChatbotFlowService
         }
 
         $this->out($mobile, 'list', $body, $this->wati->sendInteractiveList($mobile, $body, $buttonText, $sendRows, $section));
+    }
+
+    /**
+     * Every option in one text message, answered by number (or by name). Used
+     * where there are more options than a WhatsApp list can hold (10 rows).
+     */
+    private function numbered(string $mobile, string $body, array &$ctx): void
+    {
+        $ctx['offered'] = $ctx['all'];
+        $ctx['numbered'] = true;
+
+        $lines = [];
+        foreach ($ctx['offered'] as $i => $o) {
+            $lines[] = ($i + 1) . '. ' . $o['label'];
+        }
+
+        $this->say($mobile, $body . "\nReply with the number.\n\n" . implode("\n", $lines));
     }
 
     /**

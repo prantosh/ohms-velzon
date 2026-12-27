@@ -288,9 +288,9 @@ class AppointmentBookingService
             ];
         }
 
-        $this->sendConfirmation($appointment, $doctor, $data);
+        $sent = $this->sendConfirmation($appointment, $doctor, $data);
 
-        return ['status' => true, 'message' => 'Appointment booked successfully.', 'appointment' => $appointment];
+        return ['status' => true, 'message' => 'Appointment booked successfully.', 'appointment' => $appointment, 'confirmation_sent' => $sent];
     }
 
     /**
@@ -381,7 +381,8 @@ class AppointmentBookingService
         ]);
     }
 
-    private function sendConfirmation(DoctorAppointment $appointment, Doctor $doctor, array $data): void
+    /** @return bool whether WATI accepted the confirmation template */
+    private function sendConfirmation(DoctorAppointment $appointment, Doctor $doctor, array $data): bool
     {
         if (!WhatsappAutoSendSetting::isEnabled('APPOINTMENT')) {
             WhatsappAutoSendSetting::logSkipped(
@@ -390,7 +391,7 @@ class AppointmentBookingService
                 $data['patient_mobile_no'],
                 $data['patient_name']
             );
-            return;
+            return false;
         }
 
         $whatsappResponse = null;
@@ -437,5 +438,7 @@ class AppointmentBookingService
             'created_at' => now(),
             'updated_at' => now(),
         ]);
+
+        return $whatsappSent;
     }
 }
