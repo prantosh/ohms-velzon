@@ -643,6 +643,42 @@ class DiagnosticInvoiceController extends Controller
 
     public function store(Request $request, AuditService $auditService)
     {
+        // The invoice tables are MyISAM, so nothing here can be rolled back
+        // and a second request has to be stopped before it writes anything.
+        // One lock for all operators: invoice_no and payable_no are both
+        // "last + 1", so overlapping saves can collide and die half-way.
+        $lock = Cache::lock('diagnostic_invoice_store', 30);
+
+        try {
+            return $lock->block(20, function () use ($request, $auditService) {
+
+                // A repeat of a save that already succeeded (double-click,
+                // re-sent request) gets the original answer back.
+                $key = 'diagnostic_invoice_saved_' . Auth::id() . '_'
+                    . sha1(json_encode($request->except('_token')));
+
+                if ($saved = Cache::get($key)) {
+                    return response()->json($saved);
+                }
+
+                $response = $this->createInvoice($request, $auditService);
+
+                if ($response->getStatusCode() === 200) {
+                    Cache::put($key, $response->getData(true), 60);
+                }
+
+                return $response;
+            });
+        } catch (\Illuminate\Contracts\Cache\LockTimeoutException $e) {
+            return response()->json([
+                'status' => false,
+                'message' => 'Another invoice is still being saved -- please wait a moment and try again.'
+            ], 409);
+        }
+    }
+
+    private function createInvoice(Request $request, AuditService $auditService)
+    {
 
         $request->validate([
             'patient_age' => 'nullable|digits_between:1,2',
@@ -1473,9 +1509,11 @@ class DiagnosticInvoiceController extends Controller
                 }
             }
 
+            // Sent after the response so a slow mail server doesn't hold the
+            // save lock.
             foreach ($discountsByApprover as $approverId => $items) {
 
-                $this->sendDiscountApprovalEmail(
+                dispatch(fn () => $this->sendDiscountApprovalEmail(
                     $approverId,
                     $invoice->invoice_no,
                     $invoice->patient_name,
@@ -1483,7 +1521,7 @@ class DiagnosticInvoiceController extends Controller
                     null,
                     ['Date & Time' => now()->format('d-m-Y h:i A')],
                     $items
-                );
+                ))->afterResponse();
             }
 
             // PDF render + WATI call run after the JSON response is sent so

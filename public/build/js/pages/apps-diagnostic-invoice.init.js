@@ -3500,7 +3500,17 @@ $('#confirmDuePaymentOffcanvas').on('hidden.bs.offcanvas', function () {
 | SAVE / UPDATE
 |--------------------------------------------------------------------------
 */
+// True while a save is on its way. #btnConfirmSaveDiagnostic stays clickable
+// while its panel slides shut, so a double-click reaches saveInvoice() twice.
+let savingInvoice = false;
+
 function saveInvoice() {
+
+    if (savingInvoice) {
+        return;
+    }
+
+    savingInvoice = true;
 
     let url;
 
@@ -3579,6 +3589,8 @@ function saveInvoice() {
         },
 
         error: function (xhr) {
+
+            savingInvoice = false;
 
             console.log(xhr);
             $('#saveInvoiceBtn')
