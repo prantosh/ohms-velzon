@@ -464,8 +464,9 @@ class ChatbotFlowService
                     . "Doctor: {$ctx['doctor_name']}\n"
                     . 'Date: ' . Carbon::parse($ctx['date'])->format('D, d M Y') . "\n"
                     . "Time: {$ctx['slot']['label']}\n"
-                    . "Patient: {$p['name']}"
-                    . ($ageText ? "\nAge: {$ageText}" : ''),
+                    . 'Patient: ' . $this->displayName($p['name'])
+                    . ($ageText ? "\nAge: {$ageText}" : '')
+                    . (!empty($p['gender']) ? "\nGender: " . ucfirst(mb_strtolower($p['gender'])) : ''),
                     [['key' => 'yes', 'label' => 'Confirm']],
                     $ctx);
                 break;
@@ -547,7 +548,7 @@ class ChatbotFlowService
                     . "Doctor: {$ctx['doctor_name']}\n"
                     . 'Date: ' . Carbon::parse($ctx['date'])->format('D, d M Y') . "\n"
                     . "Time: {$ctx['slot']['label']}\n"
-                    . "Patient: {$p['name']}\n\n"
+                    . 'Patient: ' . $this->displayName($p['name']) . "\n\n"
                     . 'Please arrive a little early. Type MENU to book another appointment.');
             }
             $this->save($sessionId, 'start', []);
@@ -702,6 +703,12 @@ class ChatbotFlowService
         return null;
     }
 
+    /** "swapan das" -> "Swapan Das", for messages only; other letters are left as typed. */
+    private function displayName(string $name): string
+    {
+        return preg_replace_callback('/(^|[\s.])(\p{Ll})/u', fn ($m) => $m[1] . mb_strtoupper($m[2]), $name);
+    }
+
     private function plain(?string $html): string
     {
         $t = preg_replace('/<br\s*\/?>/i', ' ', (string) $html);
@@ -794,7 +801,14 @@ class ChatbotFlowService
             $lines[] = ($i + 1) . '. ' . $o['label'];
         }
 
-        $this->say($mobile, $body . "\nReply with the number.\n\n" . implode("\n", $lines));
+        // The example is looked up, not hard-coded: numbers shift when
+        // departments are added or removed.
+        $labels = array_column($ctx['offered'], 'label');
+        $at = array_search('ORTHOPAEDICS', $labels, true);
+        $at = $at === false ? 0 : $at;
+        $example = 'for example ' . ($at + 1) . ' for ' . $labels[$at];
+
+        $this->say($mobile, $body . "\nReply with the number, {$example}.\n\n" . implode("\n", $lines));
     }
 
     /**
