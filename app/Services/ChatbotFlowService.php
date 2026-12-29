@@ -176,7 +176,7 @@ class ChatbotFlowService
         if ($state === 'age') {
             $age = $this->parseAge($text);
             if (!$age) {
-                $this->say($mobile, 'Please send the age in years, like 34. For a baby under 1 year, send months like 6m.');
+                $this->say($mobile, "Sorry, I could not understand the age. Please type it like this:\n\n• 1 year or older: only the number, for example 34\n• Baby below 1 year: number and the word months, for example 6 months");
 
                 return;
             }
@@ -448,7 +448,7 @@ class ChatbotFlowService
                 break;
 
             case 'age':
-                $this->ask($mobile, "Age of {$ctx['patient']['name']}? Send years, like 34. For a baby under 1 year, send months like 6m.", $ctx);
+                $this->ask($mobile, "What is the age of {$ctx['patient']['name']}?\n\n• 1 year or older: type only the number, for example 34\n• Baby below 1 year: type the months, for example 6 months", $ctx);
                 break;
 
             case 'gender':
