@@ -94,6 +94,8 @@
                                 <th width="60">Sl</th>
                                 <th>Category</th>
                                 <th class="text-end" width="110">Entries</th>
+                                <th class="text-end" width="140">Cash (&#8377;)</th>
+                                <th class="text-end" width="140">Non-Cash (&#8377;)</th>
                                 <th class="text-end" width="170">Amount (&#8377;)</th>
                                 <th class="text-end" width="100">Share</th>
                                 <th width="130"></th>

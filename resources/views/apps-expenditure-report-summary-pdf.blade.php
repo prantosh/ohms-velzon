@@ -56,9 +56,11 @@ table thead th { background-color: #e6e6e6; text-align: center; font-weight: bol
 <tr>
     <th width="7%">Sl</th>
     <th>Category</th>
-    <th width="13%">Entries</th>
-    <th width="22%">Amount (Rs.)</th>
-    <th width="12%">Share</th>
+    <th width="9%">Entries</th>
+    <th width="15%">Cash (Rs.)</th>
+    <th width="15%">Non-Cash (Rs.)</th>
+    <th width="16%">Amount (Rs.)</th>
+    <th width="9%">Share</th>
 </tr>
 </thead>
 <tbody>
@@ -67,17 +69,21 @@ table thead th { background-color: #e6e6e6; text-align: center; font-weight: bol
     <td class="text-center">{{ $i + 1 }}</td>
     <td>{{ $r['category'] }}</td>
     <td class="text-end">{{ $r['entries'] }}</td>
+    <td class="text-end">{{ $money($r['cash']) }}</td>
+    <td class="text-end">{{ $money($r['non_cash']) }}</td>
     <td class="text-end">{{ $money($r['amount']) }}</td>
     <td class="text-end">{{ number_format($r['share'], 1) }}%</td>
 </tr>
 @empty
-<tr><td colspan="5" class="text-center">No expenditure entries in this period.</td></tr>
+<tr><td colspan="7" class="text-center">No expenditure entries in this period.</td></tr>
 @endforelse
 
 @if(count($data['rows']))
 <tr class="total-row">
     <td colspan="2" class="text-end">Total</td>
     <td class="text-end">{{ $data['total_entries'] }}</td>
+    <td class="text-end">{{ $money($data['total_cash']) }}</td>
+    <td class="text-end">{{ $money($data['total_non_cash']) }}</td>
     <td class="text-end">{{ $money($data['total_amount']) }}</td>
     <td class="text-end">100%</td>
 </tr>

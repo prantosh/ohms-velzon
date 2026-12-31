@@ -121,15 +121,18 @@ class ExpenditureReportController extends Controller
         $rows = $this->baseQuery($from, $to, $categoryId)
             ->groupBy('t.expenditure_category_id', 'c.description')
             ->orderBy('c.description')
-            ->selectRaw('t.expenditure_category_id as category_id, c.description as category, COUNT(*) as entries, SUM(t.amount) as amount')
+            ->selectRaw('t.expenditure_category_id as category_id, c.description as category, COUNT(*) as entries, SUM(t.amount) as amount, SUM(CASE WHEN t.payment_mode = \'Cash\' THEN t.amount ELSE 0 END) as cash')
             ->get();
 
         $grand = (float) $rows->sum('amount');
 
+        // Everything not paid in cash (Card, UPI, Bank, Cheque) counts as non-cash.
         $rows = $rows->map(fn ($r) => [
             'category_id' => $r->category_id,
             'category' => $r->category ?? '(no category)',
             'entries' => (int) $r->entries,
+            'cash' => round((float) $r->cash, 2),
+            'non_cash' => round((float) $r->amount - (float) $r->cash, 2),
             'amount' => round((float) $r->amount, 2),
             'share' => $grand > 0 ? round(((float) $r->amount / $grand) * 100, 1) : 0,
         ])->values();
@@ -139,6 +142,8 @@ class ExpenditureReportController extends Controller
             'to' => $to,
             'rows' => $rows,
             'total_entries' => (int) $rows->sum('entries'),
+            'total_cash' => round((float) $rows->sum('cash'), 2),
+            'total_non_cash' => round((float) $rows->sum('non_cash'), 2),
             'total_amount' => round($grand, 2),
         ];
     }

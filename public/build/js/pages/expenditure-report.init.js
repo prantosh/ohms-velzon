@@ -74,6 +74,8 @@ async function loadReport() {
             <td>${i + 1}</td>
             <td>${escapeHtml(r.category)}</td>
             <td class="text-end">${r.entries}</td>
+            <td class="text-end">${fmtMoney(r.cash)}</td>
+            <td class="text-end">${fmtMoney(r.non_cash)}</td>
             <td class="text-end">${fmtMoney(r.amount)}</td>
             <td class="text-end">${Number(r.share).toFixed(1)}%</td>
             <td class="text-end">
@@ -88,6 +90,8 @@ async function loadReport() {
         <tr class="table-light fw-bold">
             <td colspan="2" class="text-end">Total</td>
             <td class="text-end">${result.total_entries}</td>
+            <td class="text-end">${fmtMoney(result.total_cash)}</td>
+            <td class="text-end">${fmtMoney(result.total_non_cash)}</td>
             <td class="text-end">${fmtMoney(result.total_amount)}</td>
             <td class="text-end">100%</td>
             <td></td>
