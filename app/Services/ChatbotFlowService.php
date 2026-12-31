@@ -252,6 +252,10 @@ class ChatbotFlowService
                 [$sessionRowId, $value] = explode('|', $key, 2);
                 $ctx = $this->clearFrom($ctx, ['all', 'page', 'offered']);
                 $ctx['slot'] = ['session_id' => (int) $sessionRowId, 'value' => $value, 'label' => $choice['label']];
+                if ($this->timeIsOver($ctx['date'], $value)) {
+                    $this->regret($session->id, $mobile, $ctx);
+                    break;
+                }
                 $this->prompt($session->id, $mobile, 'patient', $ctx);
                 break;
 
@@ -375,7 +379,9 @@ class ChatbotFlowService
 
                     return;
                 }
-                $this->list($mobile, $ctx, "{$ctx['doctor_name']}\nWhich date would you like?", 'Choose date', 'Available dates');
+                $note = $this->todayIsOver($ctx['doctor_id'])
+                    ? "Sorry, we cannot book for today as the doctor's schedule time is over.\n\n" : '';
+                $this->list($mobile, $ctx, "{$note}{$ctx['doctor_name']}\nWhich date would you like?", 'Choose date', 'Available dates');
                 break;
 
             case 'period':
@@ -383,6 +389,12 @@ class ChatbotFlowService
                 $slots = $this->slotsFor($ctx['doctor_id'], $ctx['date']);
 
                 if (!$slots) {
+                    if ($ctx['date'] < Carbon::today()->toDateString()
+                        || ($ctx['date'] === Carbon::today()->toDateString() && $this->todayIsOver($ctx['doctor_id']))) {
+                        $this->regret($sessionId, $mobile, $ctx);
+
+                        return;
+                    }
                     $this->say($mobile, 'Sorry, that date has just filled up. Please choose another date.');
                     $ctx = $this->clearFrom($ctx, ['date', 'all', 'page', 'offered', 'period']);
                     $this->prompt($sessionId, $mobile, 'date', $ctx);
@@ -481,6 +493,13 @@ class ChatbotFlowService
         if ($this->bookingLimitReached($mobile)) {
             $this->say($mobile, $this->limitMessage());
             $this->save($sessionId, 'start', []);
+
+            return;
+        }
+
+        // The chat may have been left open until after the chosen time.
+        if ($this->timeIsOver($ctx['date'], $ctx['slot']['value'])) {
+            $this->regret($sessionId, $mobile, $ctx);
 
             return;
         }
@@ -602,16 +621,36 @@ class ChatbotFlowService
         return $out;
     }
 
-    /** Open slots for a date; for today, slots already in the past are dropped. */
+    private function timeIsOver(string $date, string $time): bool
+    {
+        return Carbon::parse($date . ' ' . $time)->lte(now());
+    }
+
+    /** Today still has unfilled slots on the schedule, but all their times have passed. */
+    private function todayIsOver(int $doctorId): bool
+    {
+        $today = Carbon::today()->toDateString();
+
+        return !$this->slotsFor($doctorId, $today)
+            && (bool) $this->schedule->getAvailableSlots($doctorId, $today, true);
+    }
+
+    /** Apologises for a date/time that has passed and offers the current dates. */
+    private function regret(int $sessionId, string $mobile, array $ctx): void
+    {
+        $when = Carbon::parse($ctx['date'])->format('D, d M Y')
+            . (isset($ctx['slot']['label']) ? " at {$ctx['slot']['label']}" : '');
+
+        $this->say($mobile, "We are sorry, the schedule time of {$ctx['doctor_name']} on {$when} is already over, so we cannot book this appointment. Please choose another date.");
+        $this->prompt($sessionId, $mobile, 'date', $this->clearFrom($ctx, ['date', 'slot', 'period', 'all', 'page', 'offered']));
+    }
+
+    /** Open slots for a date; slots already in the past are dropped. */
     private function slotsFor(int $doctorId, string $date): array
     {
         $slots = $this->schedule->getAvailableSlots($doctorId, $date, true);
 
-        if ($date === Carbon::today()->toDateString()) {
-            $slots = array_filter($slots, fn ($s) => Carbon::parse($date . ' ' . $s['value'])->gt(now()));
-        }
-
-        return array_values($slots);
+        return array_values(array_filter($slots, fn ($s) => !$this->timeIsOver($date, $s['value'])));
     }
 
     /** Too many live future bookings, or too many made today, by the bot on this number. */
