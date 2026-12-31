@@ -3411,6 +3411,7 @@ Route::middleware(['auth'])
     ->group(function () {
         Route::get('/', 'index')->name('index');
         Route::get('/data', 'data')->name('data');
+        Route::get('/history', 'history')->name('history'); // Admin only
         Route::post('/store', 'store')->name('store');
         Route::post('/{id}/accept', 'accept')->whereNumber('id')->name('accept');
         Route::post('/{id}/reject', 'reject')->whereNumber('id')->name('reject');

@@ -41,7 +41,81 @@
         return result.status;
     }
 
+    // The all-employees table is only on the page for an Admin.
+    const historyCard = document.getElementById('historyCard');
+    let historyPage = 1;
+    let historyRequest = 0;
+
+    async function loadHistory() {
+        if (!historyCard) return;
+
+        const params = new URLSearchParams({
+            page: historyPage,
+            from_date: document.getElementById('historyFrom').value,
+            to_date: document.getElementById('historyTo').value,
+            user_id: document.getElementById('historyUser').value,
+            status: document.getElementById('historyStatus').value
+        });
+
+        const current = ++historyRequest;
+        const response = await fetch('/cash-transfer/history?' + params, { headers: { 'Accept': 'application/json' } });
+        const result = await response.json().catch(() => ({ status: false }));
+
+        // A slower, older filter must not overwrite a newer one.
+        if (current !== historyRequest) return;
+
+        const body = document.getElementById('historyBody');
+
+        if (!response.ok || !result.status) {
+            body.innerHTML = '<tr><td colspan="8" class="text-center text-danger">Could not load the transfers. Please refresh the page.</td></tr>';
+            return;
+        }
+
+        body.innerHTML = result.transfers.map(t => `<tr>
+                <td>${esc(t.transfer_no)}${t.is_return ? '<br><small class="text-muted">Return</small>' : ''}</td>
+                <td>${esc(t.date)}</td>
+                <td>${esc(t.from_name)}</td>
+                <td>${esc(t.to_name)}</td>
+                <td class="text-end">${money(t.amount)}</td>
+                <td><span class="badge ${badges[t.status] ?? 'bg-secondary'}">${esc(t.status)}</span></td>
+                <td>${esc(t.responded_at ?? '-')}</td>
+                <td>${esc(t.note ?? '')}</td>
+            </tr>`).join('') || '<tr><td colspan="8" class="text-center text-muted">No transfers found.</td></tr>';
+
+        historyPage = result.current_page;
+        document.getElementById('historyInfo').innerText = `Page ${result.current_page} of ${result.last_page} (${result.total} transfers)`;
+        document.getElementById('historyPrev').disabled = result.current_page <= 1;
+        document.getElementById('historyNext').disabled = result.current_page >= result.last_page;
+    }
+
+    if (historyCard) {
+        const filters = ['historyFrom', 'historyTo', 'historyUser', 'historyStatus'].map(id => document.getElementById(id));
+
+        filters.forEach(el => el.addEventListener('change', () => {
+            historyPage = 1;
+            loadHistory();
+        }));
+
+        document.getElementById('historyReset').addEventListener('click', () => {
+            filters.forEach(el => el.value = '');
+            historyPage = 1;
+            loadHistory();
+        });
+
+        document.getElementById('historyPrev').addEventListener('click', () => {
+            historyPage--;
+            loadHistory();
+        });
+
+        document.getElementById('historyNext').addEventListener('click', () => {
+            historyPage++;
+            loadHistory();
+        });
+    }
+
     async function load() {
+        loadHistory();
+
         const placeholder = document.getElementById('fromUser');
         if (!placeholder.options.length) placeholder.innerHTML = '<option value="">Loading...</option>';
 

@@ -76,9 +76,76 @@
     </div>
 </div>
 
+@if($isAdmin)
+<div class="card" id="historyCard">
+    <div class="card-header">
+        <h5 class="card-title mb-0">All Employees' Transfers</h5>
+    </div>
+    <div class="card-body">
+        <div class="row g-3 align-items-end mb-3">
+            <div class="col-md-2">
+                <label class="form-label">From Date</label>
+                <input type="date" id="historyFrom" class="form-control">
+            </div>
+            <div class="col-md-2">
+                <label class="form-label">To Date</label>
+                <input type="date" id="historyTo" class="form-control">
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">Employee</label>
+                <select id="historyUser" class="form-select">
+                    <option value="">All employees</option>
+                    @foreach($employees as $employee)
+                        <option value="{{ $employee->id }}">{{ $employee->name }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label">Status</label>
+                <select id="historyStatus" class="form-select">
+                    <option value="">All</option>
+                    <option value="REQUESTED">Requested</option>
+                    <option value="ACCEPTED">Accepted</option>
+                    <option value="REJECTED">Rejected</option>
+                    <option value="CANCELLED">Cancelled</option>
+                    <option value="EXPIRED">Expired</option>
+                </select>
+            </div>
+            <div class="col-md-2">
+                <button type="button" class="btn btn-light w-100" id="historyReset">Clear Filters</button>
+            </div>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-bordered align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>Transfer No</th>
+                        <th>Date</th>
+                        <th>Cash Given By</th>
+                        <th>Requested By</th>
+                        <th class="text-end">Amount</th>
+                        <th>Status</th>
+                        <th>Responded At</th>
+                        <th>Note</th>
+                    </tr>
+                </thead>
+                <tbody id="historyBody"></tbody>
+            </table>
+        </div>
+        <div class="d-flex justify-content-between align-items-center mt-3">
+            <span class="text-muted" id="historyInfo"></span>
+            <div>
+                <button type="button" class="btn btn-sm btn-light" id="historyPrev">Previous</button>
+                <button type="button" class="btn btn-sm btn-light" id="historyNext">Next</button>
+            </div>
+        </div>
+    </div>
+</div>
+@endif
+
 @endsection
 
 @section('script')
 <script src="{{ URL::asset('build/libs/sweetalert2/sweetalert2.min.js') }}"></script>
-<script src="{{ URL::asset('build/js/pages/cash-transfer.init.js') }}"></script>
+<script src="{{ URL::asset('build/js/pages/cash-transfer.init.js') }}?v={{ @filemtime(public_path('build/js/pages/cash-transfer.init.js')) }}"></script>
 @endsection

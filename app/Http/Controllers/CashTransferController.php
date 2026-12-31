@@ -44,7 +44,79 @@ class CashTransferController extends Controller
     {
         $this->ensureStaff();
 
-        return view('apps-cash-transfer');
+        $isAdmin = Auth::user()->role === 'Admin';
+
+        $employees = $isAdmin
+            ? User::whereIn('role', self::STAFF_ROLES)
+                ->where('is_test_user', (bool) Auth::user()->is_test_user)
+                ->orderBy('name')
+                ->get(['id', 'name'])
+            : collect();
+
+        return view('apps-cash-transfer', compact('isAdmin', 'employees'));
+    }
+
+    /* Every employee's transfers, for the Admin. */
+    public function history(Request $request)
+    {
+        abort_unless(optional(Auth::user())->role === 'Admin', 403, 'Only an Admin can see all transfers.');
+
+        $request->validate([
+            'from_date' => 'nullable|date',
+            'to_date' => 'nullable|date',
+            'user_id' => 'nullable|integer',
+            'status' => 'nullable|in:REQUESTED,ACCEPTED,REJECTED,CANCELLED,EXPIRED',
+        ]);
+
+        $today = now()->toDateString();
+
+        // Test users' transfers stay out of the real list, and vice versa.
+        $userIds = User::where('is_test_user', (bool) Auth::user()->is_test_user)->pluck('id');
+
+        $query = CashTransfer::whereIn('to_user_id', $userIds);
+
+        if ($request->filled('from_date')) {
+            $query->whereDate('transfer_date', '>=', $request->from_date);
+        }
+
+        if ($request->filled('to_date')) {
+            $query->whereDate('transfer_date', '<=', $request->to_date);
+        }
+
+        if ($request->filled('user_id')) {
+            $userId = (int) $request->user_id;
+            $query->where(fn($q) => $q->where('from_user_id', $userId)->orWhere('to_user_id', $userId));
+        }
+
+        // EXPIRED is not stored: it is a request left open from an earlier day.
+        if ($request->status === 'EXPIRED') {
+            $query->where('status', 'REQUESTED')->whereDate('transfer_date', '<', $today);
+        } elseif ($request->status === 'REQUESTED') {
+            $query->where('status', 'REQUESTED')->whereDate('transfer_date', $today);
+        } elseif ($request->filled('status')) {
+            $query->where('status', $request->status);
+        }
+
+        $page = $query->orderByDesc('id')->paginate(25);
+        $names = User::pluck('name', 'id');
+
+        return response()->json([
+            'status' => true,
+            'transfers' => collect($page->items())->map(fn($t) => [
+                'transfer_no' => $t->transfer_no,
+                'date' => $t->transfer_date->format('d-m-Y'),
+                'from_name' => $names[$t->from_user_id] ?? '-',
+                'to_name' => $names[$t->to_user_id] ?? '-',
+                'amount' => $t->amount,
+                'status' => $this->displayStatus($t),
+                'responded_at' => optional($t->responded_at)->format('d-m-Y h:i A'),
+                'is_return' => (bool) $t->return_of_id,
+                'note' => $t->note,
+            ]),
+            'current_page' => $page->currentPage(),
+            'last_page' => $page->lastPage(),
+            'total' => $page->total(),
+        ]);
     }
 
     public function data()
@@ -79,7 +151,7 @@ class CashTransferController extends Controller
             ->get()
             ->map(function ($t) use ($me, $names, $today) {
                 $date = $t->transfer_date->toDateString();
-                $status = $t->status === 'REQUESTED' && $date !== $today ? 'EXPIRED' : $t->status;
+                $status = $this->displayStatus($t);
                 $giving = (int) $t->from_user_id === $me;
 
                 return [
@@ -385,6 +457,14 @@ class CashTransferController extends Controller
     private function messageLink(int $transferId): string
     {
         return url('/cash-transfer') . '?request=' . $transferId;
+    }
+
+    /* A request is only good on the day it was made. */
+    private function displayStatus(CashTransfer $t): string
+    {
+        return $t->status === 'REQUESTED' && $t->transfer_date->toDateString() !== now()->toDateString()
+            ? 'EXPIRED'
+            : $t->status;
     }
 
     private function cashInHand(int $userId): float
