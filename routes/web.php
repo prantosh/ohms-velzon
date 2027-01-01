@@ -1784,6 +1784,7 @@ Route::middleware(['auth'])
         Route::get('/', 'index')->name('index');
         Route::post('/send-test', 'sendTest')->name('send-test');
         Route::post('/settings', 'saveSettings')->name('settings');
+        Route::post('/ai', 'saveAi')->name('ai');
         Route::post('/block', 'block')->name('block');
         Route::post('/unblock', 'unblock')->name('unblock');
         Route::post('/release/{id}', 'release')->whereNumber('id')->name('release');

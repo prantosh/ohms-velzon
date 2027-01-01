@@ -33,6 +33,9 @@ return [
         'secret' => env('AWS_SECRET_ACCESS_KEY'),
         'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
     ],
+    'anthropic' => [
+        'key' => env('ANTHROPIC_API_KEY'),
+    ],
     'wati' => [
         'url' => env('WATI_API_URL'),
         'token' => env('WATI_API_TOKEN'),

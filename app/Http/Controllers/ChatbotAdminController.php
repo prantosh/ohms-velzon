@@ -33,6 +33,8 @@ class ChatbotAdminController extends Controller
             'mode' => ChatbotSettings::mode(),
             'testNumbers' => ChatbotSettings::get('test_numbers', ''),
             'blocked' => ChatbotSettings::blockedNumbers(),
+            'aiEnabled' => ChatbotSettings::get('ai_enabled') === '1',
+            'clinicInfo' => ChatbotSettings::get('clinic_info', ''),
             'waiting' => DB::table('chat_sessions')->where('handed_off', 1)->where('expires_at', '>', now())
                 ->orderByDesc('last_activity_at')->get(['id', 'mobile', 'last_activity_at']),
         ]);
@@ -53,6 +55,23 @@ class ChatbotAdminController extends Controller
         \Log::info('Chatbot settings changed', ['user_id' => Auth::id(), 'mode' => $data['mode']]);
 
         return back()->with('chatbot_result', 'Chatbot mode is now: ' . strtoupper($data['mode']));
+    }
+
+    public function saveAi(Request $request)
+    {
+        $this->ensureAdmin();
+
+        $data = $request->validate([
+            'ai_enabled' => ['required', 'in:0,1'],
+            'clinic_info' => ['nullable', 'string', 'max:10000'],
+        ]);
+
+        ChatbotSettings::set('ai_enabled', $data['ai_enabled']);
+        ChatbotSettings::set('clinic_info', $data['clinic_info'] ?? '');
+
+        \Log::info('Chatbot AI settings changed', ['user_id' => Auth::id(), 'ai_enabled' => $data['ai_enabled']]);
+
+        return back()->with('chatbot_result', 'AI replies are now ' . ($data['ai_enabled'] === '1' ? 'ON' : 'OFF') . '. Clinic information saved.');
     }
 
     public function block(Request $request)

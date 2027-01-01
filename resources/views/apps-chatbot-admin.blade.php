@@ -53,6 +53,29 @@
 </div>
 
 <div class="card">
+    <div class="card-header"><h5 class="mb-0">AI replies</h5></div>
+    <div class="card-body">
+        <p class="text-muted">Answers typed questions that the menu does not understand, using only the text below and the doctor timings. The bot mode above still applies. Limits: 10 AI replies a day per number, 300 in all. The patient's message is sent to Anthropic (Claude) to write the reply.</p>
+        <form method="POST" action="{{ route('chatbot-admin.ai') }}">
+            @csrf
+            <div class="mb-2" style="max-width:220px">
+                <label class="form-label">AI replies</label>
+                <select name="ai_enabled" class="form-select">
+                    <option value="0" @selected(!$aiEnabled)>Off</option>
+                    <option value="1" @selected($aiEnabled)>On</option>
+                </select>
+            </div>
+            <div class="mb-2">
+                <label class="form-label">Clinic information (hours, address, report timing, test preparation, rates)</label>
+                <textarea name="clinic_info" class="form-control" rows="10" maxlength="10000">{{ old('clinic_info', $clinicInfo) }}</textarea>
+            </div>
+            @error('clinic_info') <div class="text-danger mb-2">{{ $message }}</div> @enderror
+            <button class="btn btn-primary">Save</button>
+        </form>
+    </div>
+</div>
+
+<div class="card">
     <div class="card-header"><h5 class="mb-0">Blocked numbers</h5></div>
     <div class="card-body">
         <p class="text-muted">The bot ignores these numbers completely (their messages are still recorded). Limits that apply to everyone: 6 upcoming and 3 new bookings a day per number, and 40 messages in 10 minutes.</p>

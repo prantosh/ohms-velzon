@@ -6,6 +6,7 @@
     "license": "MIT",
     "require": {
         "php": "^8.2",
+        "anthropic-ai/sdk": "^1.25",
         "barryvdh/laravel-dompdf": "^3.1",
         "ezyang/htmlpurifier": "^4.19",
         "guzzlehttp/guzzle": "^7.2",

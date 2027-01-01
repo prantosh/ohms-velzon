@@ -9,7 +9,8 @@ use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Menu-driven WhatsApp booking conversation (English, no AI).
+ * Menu-driven WhatsApp booking conversation (English). Claude only answers
+ * questions the menu cannot (ChatbotAiService); booking itself uses no AI.
  *
  * Every step stores the options it last offered in the session context;
  * a patient's reply is matched against THOSE (by label -- WATI's own
@@ -42,7 +43,8 @@ class ChatbotFlowService
     public function __construct(
         private WatiService $wati,
         private DoctorScheduleQueryService $schedule,
-        private AppointmentBookingService $booking
+        private AppointmentBookingService $booking,
+        private ChatbotAiService $ai
     ) {
     }
 
@@ -119,7 +121,8 @@ class ChatbotFlowService
         // A fresh conversation that did not open with a booking word (those
         // were handled above): don't guess -- offer booking or a phone number.
         if ($state === 'start' && empty($ctx['offered'])) {
-            $this->prompt($session->id, $mobile, 'fallback', []);
+            $answer = $isTyped ? $this->ai->answerFor($mobile, $text) : null;
+            $this->prompt($session->id, $mobile, 'fallback', $answer ? ['answer' => $answer] : []);
 
             return;
         }
@@ -192,6 +195,22 @@ class ChatbotFlowService
         $choice = $this->pick($ctx, $in);
 
         if (!$choice) {
+            // Not at the patient-choosing steps: what is typed there is usually a name.
+            $answer = $isTyped && !in_array($state, ['patient', 'similar'], true)
+                ? $this->ai->answerFor($mobile, $text) : null;
+
+            if ($answer && in_array($state, ['start', 'fallback'], true)) {
+                $this->prompt($session->id, $mobile, 'fallback', ['answer' => $answer]);
+
+                return;
+            }
+            if ($answer) {
+                $this->say($mobile, $answer);
+                $this->prompt($session->id, $mobile, $state, $ctx);
+
+                return;
+            }
+
             $this->say($mobile, "Sorry, I didn't understand that. Please choose one of the options below.");
             $this->prompt($session->id, $mobile, $state, $ctx);
 
@@ -331,8 +350,9 @@ class ChatbotFlowService
                 break;
 
             case 'fallback':
+                $body = $ctx['answer'] ?? 'Please call ' . self::ASSIST_PHONE . " for any assistance.\n\nTo book a doctor appointment, tap the button below.";
                 $ctx = ['offered' => $this->offer([['key' => 'book', 'label' => 'Book appointment']], 20)];
-                $this->buttons($mobile, 'Please call ' . self::ASSIST_PHONE . " for any assistance.\n\nTo book a doctor appointment, tap the button below.", $ctx['offered']);
+                $this->buttons($mobile, $body, $ctx['offered']);
                 break;
 
             case 'spec':
